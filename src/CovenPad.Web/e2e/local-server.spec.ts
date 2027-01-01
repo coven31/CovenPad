@@ -194,6 +194,140 @@ test('forgetting the PC also closes other tabs of the same pairing and clears th
   });
 });
 
+test('streams changing JPEGs over HTTPS at both high rate settings and returns to idle polling', async ({ page }) => {
+  await paired(page, async owner => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const canvas = page.locator('.desktop-screen canvas');
+    const stream = (fps: number, monitor: string) => page.waitForResponse(r => {
+      const { pathname, searchParams } = new URL(r.url());
+      return pathname.endsWith('/desktop/stream') && searchParams.get('fps') === String(fps)
+        && searchParams.get('monitor') === monitor && r.status() === 200;
+    });
+    await page.getByRole('navigation').getByText('Экран').click();
+    await owner('allow-screen');
+    await owner('animate');
+    await button('Подключиться').click();
+    await expect(page.getByRole('img', { name: 'Экран компьютера' })).toBeVisible();
+    await button('Изображение').click();
+    const first = stream(60, 'A');
+    await button('60 FPS').click();
+    await button('Готово').click();
+    expect((await first).headers()['content-type']).toBe('application/vnd.covenpad.frames');
+    await expect(canvas).toBeVisible();
+    await expect(canvas).toHaveAttribute('width', '800');
+    // See both actual decoded JPEG colors, not just network activity.
+    const colors = new Set<boolean>();
+    await expect.poll(async () => {
+      colors.add(await canvas.evaluate(node => (node as HTMLCanvasElement).getContext('2d')!
+        .getImageData(2, 2, 1, 1).data[0] > 200));
+      return colors.size;
+    }, { intervals: [20, 45, 70] }).toBe(2);
+    await button('Изображение').click();
+    const second = stream(30, 'B');
+    await button('30 FPS').click();
+    await button('Экономия').click();
+    await page.getByText('400 × 640').click();
+    await button('Готово').click();
+    expect(new URL((await second).url()).searchParams.get('quality')).toBe('45');
+    await expect(canvas).toBeVisible();
+    await expect(canvas).toHaveAttribute('width', '400');
+    await expect(canvas).toHaveAttribute('height', '640');
+    const idle = page.waitForResponse(r => r.url().includes('/desktop/frame?') && r.status() === 204);
+    await owner('still');
+    await idle;
+    const resumed = stream(30, 'B');
+    await owner('animate');
+    await resumed;
+    await owner('revoke');
+    await expect(canvas).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Доступ отозван' })).toBeVisible();
+  });
+});
+
+test('types over HTTPS during a 60 FPS stream only while keyboard access is granted', async ({ page }) => {
+  await paired(page, async owner => {
+    await page.getByRole('navigation').getByText('Экран').click();
+    await owner('allow-screen');
+    await page.getByRole('button', { name: 'Подключиться', exact: true }).click();
+    const image = page.getByRole('img', { name: 'Экран компьютера' });
+    await expect(image).toBeVisible();
+    await owner('animate');
+    await page.getByRole('button', { name: 'Изображение', exact: true }).tap();
+    await page.getByRole('button', { name: '60 FPS' }).tap();
+    await page.getByRole('button', { name: 'Готово' }).tap();
+    const canvas = page.locator('.desktop-screen canvas');
+    await expect(canvas).toBeVisible();
+    const keyboard = page.getByRole('button', { name: 'Клавиатура', exact: true });
+    await expect(keyboard).toHaveCount(0);
+    await owner('allow-keyboard');
+    await keyboard.tap();
+    const input = page.getByRole('textbox', { name: 'Ввод в активное окно Windows' });
+    await expect(input).toBeFocused();
+    const enter = page.waitForResponse(r => r.url().endsWith('/desktop/keyboard') && r.request().postDataJSON().key === 'Enter');
+    await page.keyboard.insertText('Привет, Windows!🌍');
+    await input.press('Backspace');
+    await page.getByRole('button', { name: 'ArrowLeft' }).tap();
+    await page.getByRole('button', { name: 'Сочетания Ctrl' }).tap();
+    await page.getByRole('button', { name: /Ctrl\+A/ }).tap();
+    await page.getByRole('button', { name: 'Enter' }).tap();
+    expect((await enter).status()).toBe(204);
+    await owner('verify-keyboard');
+    await expect(canvas).toBeVisible();
+    await owner('disable-keyboard');
+    await expect(input).toHaveCount(0);
+    await expect(keyboard).toHaveCount(0);
+    await expect(image).toBeVisible();
+    await expect(canvas).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Левый клик' })).toBeEnabled();
+  });
+});
+
+test('switches from a live canvas to individual JPEGs after a decoder failure and after lowering FPS', async ({ page }) => {
+  await paired(page, async owner => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const canvas = page.locator('.desktop-screen canvas');
+    const image = page.locator('.desktop-screen img');
+    const setRate = async (rate: number) => {
+      await button('Изображение').tap();
+      await button(`${rate} FPS`).tap();
+      await button('Готово').tap();
+    };
+    const jpeg = () => page.waitForResponse(r => r.url().includes('/desktop/frame?') && r.status() === 200);
+    const seePolling = async () => {
+      await expect(canvas).toBeHidden();
+      const old = await image.getAttribute('src');
+      await jpeg();
+      await expect(image).not.toHaveAttribute('src', old!);
+      await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(800);
+      await expect(canvas).toBeHidden();
+    };
+    await page.getByRole('navigation').getByText('Экран').tap();
+    await owner('allow-screen');
+    await owner('animate');
+    await button('Подключиться').tap();
+    await expect(image).toBeVisible();
+    await setRate(60);
+    await expect(canvas).toBeVisible();
+    await page.evaluate(() => {
+      const original = window.createImageBitmap;
+      window.createImageBitmap = async () => {
+        window.createImageBitmap = original;
+        throw new DOMException('Simulated decode failure', 'InvalidStateError');
+      };
+    });
+    await seePolling();
+    // The failed decoder was temporary. Recover without another tap or a new connection.
+    await expect(canvas).toBeVisible({ timeout: 10_000 });
+    await setRate(30);
+    await expect(canvas).toBeVisible();
+    await setRate(5);
+    await seePolling();
+    await button('Остановить').tap();
+    await expect(image).toHaveCount(0);
+    await expect(canvas).toHaveCount(0);
+  });
+});
+
 test('controls a second synthetic monitor through Kestrel and releases a drag on permission change', async ({ page }) => {
   await paired(page, async owner => {
     await page.getByRole('navigation').getByText('Экран').click();

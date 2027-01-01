@@ -8,6 +8,7 @@ import DesktopSession from './DesktopSession';
 export default function DesktopPage() {
   const t = useText();
   const allowed = useAuthStore(s => s.permissions.includes('DesktopControl'));
+  const keyboard = useAuthStore(s => s.permissions.includes('DesktopKeyboard'));
   const secure = location.protocol === 'https:';
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -15,7 +16,7 @@ export default function DesktopPage() {
     setRunning(false);
     if (!err) return;
     setError(err instanceof ApiError ? err.message : t('Не удалось подключиться к рабочему столу.', 'Could not connect to the desktop.'));
-    if (err instanceof ApiError && err.status === 403) void useAuthStore.getState().checkSession();
+    if (err instanceof ApiError && err.status === 403) void useAuthStore.getState().checkSession({ permissionsChanged: true });
   }, [t]);
 
   useEffect(() => { if (!allowed) setRunning(false); }, [allowed]);
@@ -36,8 +37,13 @@ export default function DesktopPage() {
             'Tap to click. Slide two fingers to scroll. To drag, hold for half a second and move.')}</p>
           <p>{t('Во время просмотра в меню «Изображение» можно выбрать монитор, качество и частоту кадров.',
             'Use Display settings during a session to choose a monitor, quality and frame rate.')}</p>
-          <p className="text-secondary"><ShieldCheck size={16} /> {t('Доступ к изображению и мыши по HTTPS. При сворачивании вкладки сеанс остановится.',
-            'Screen and mouse access over HTTPS. Hiding this tab stops the session.')}</p>
+          <p>{keyboard
+            ? t('Выберите поле на ПК и нажмите значок клавиатуры. Текст сразу поступает в активное окно Windows.',
+              'Select a field on the PC and tap the keyboard icon. Text goes straight to the active window.')
+            : t('Для ввода текста на ПК откройте «Устройства», выберите телефон и нажмите «Разрешить клавиатуру».',
+              'To type, open Devices on the PC, select your phone and choose Allow keyboard.')}</p>
+          <p className="text-secondary"><ShieldCheck size={16} /> {t('Соединение по HTTPS. При сворачивании вкладки сеанс остановится.',
+            'Connected over HTTPS. Hiding this tab stops the session.')}</p>
           <button className="btn btn-primary" onClick={() => { setError(''); setRunning(true); }}>
             <Play size={18} /> {t('Подключиться', 'Connect')}
           </button>

@@ -16,13 +16,17 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private ObservableCollection<DeviceInfo> _devicesList = new();
     [ObservableProperty] private ObservableCollection<DevicePairingRequest> _pendingRequestsList = new();
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedName)), NotifyPropertyChangedFor(nameof(DesktopLabel))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedName), nameof(DesktopLabel), nameof(KeyboardLabel), nameof(CanToggleKeyboard))]
     private DeviceInfo? _selectedDevice;
     [ObservableProperty] private string _statusMessage = "";
     public string SelectedName => SelectedDevice?.DisplayName ?? T("Выберите устройство в списке", "Select a device");
     public string DesktopLabel => SelectedDevice?.Permissions.Has(DevicePermission.DesktopControl) == true
         ? T("Отключить рабочий стол", "Disable desktop access")
         : T("Разрешить рабочий стол", "Allow desktop access");
+    public bool CanToggleKeyboard => SelectedDevice is { IsTrusted: true } device && device.Permissions.Has(DevicePermission.DesktopControl);
+    public string KeyboardLabel => SelectedDevice?.Permissions.Has(DevicePermission.DesktopKeyboard) == true
+        ? T("Отключить клавиатуру", "Disable keyboard")
+        : T("Разрешить клавиатуру", "Allow keyboard");
     private static string LoadError => T("Не удалось обновить список устройств.", "Could not refresh devices.");
 
     public DevicesViewModel(IDeviceRepository devices, IPairingService pairing)
@@ -80,6 +84,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         StatusMessage = "";
         OnPropertyChanged(nameof(SelectedName));
         OnPropertyChanged(nameof(DesktopLabel));
+        OnPropertyChanged(nameof(KeyboardLabel));
     }
 
     private void OnPairingRequestPending(DevicePairingRequest request) =>
@@ -107,6 +112,23 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
             await LoadAsync();
         }
         catch { StatusMessage = T("Не удалось изменить доступ к рабочему столу.", "Could not change desktop access."); }
+    }
+
+    [RelayCommand]
+    private async Task ToggleKeyboardAsync(DeviceInfo? device)
+    {
+        if (device?.IsTrusted != true || !device.Permissions.Has(DevicePermission.DesktopControl)) return;
+        var enable = !device.Permissions.Has(DevicePermission.DesktopKeyboard);
+        try
+        {
+            await _pairing.SetKeyboardAccessAsync(device.Id, enable);
+            StatusMessage = enable
+                ? T("Телефон может вводить текст и сочетания клавиш в активное окно Windows по HTTPS.",
+                    "This phone can type and send shortcuts to the active window over HTTPS.")
+                : T("Ввод с клавиатуры отключён.", "Keyboard access disabled.");
+            await LoadAsync();
+        }
+        catch { StatusMessage = T("Не удалось изменить доступ к клавиатуре.", "Could not change keyboard access."); }
     }
 
     [RelayCommand]

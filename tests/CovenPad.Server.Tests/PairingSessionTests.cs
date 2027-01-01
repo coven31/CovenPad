@@ -35,6 +35,10 @@ public sealed class PairingSessionTests
             Assert.True(requestResponse.IsSuccessStatusCode);
             var requestId = await ReadPropertyAsync(requestResponse, "requestId");
 
+            var keyboardOnly = await host.Client.PostAsync($"/api/v1/pairing/approve/{requestId}", JsonContent(
+                new { permissions = new[] { "DesktopKeyboard" } }));
+            Assert.Equal(HttpStatusCode.BadRequest, keyboardOnly.StatusCode);
+
             var approveResponse = await host.Client.PostAsync($"/api/v1/pairing/approve/{requestId}", JsonContent(
                 new { permissions = new[] { "MediaRead", "AudioControl" } }));
             Assert.True(approveResponse.IsSuccessStatusCode);

@@ -2,13 +2,13 @@
 
 [Home](../README.en.md) · [Русский](guide.ru.md) · [Download CovenPad](https://github.com/coven31/CovenPad/releases/latest)
 
-[Pair an iPhone](#get-connected) · [HTTPS](#https-on-iphone) · [Gestures and displays](#control-windows-from-your-phone) · [Fullscreen](#fullscreen-on-iphone) · [Files](#files-and-history) · [Audio and text](#media-audio-and-text) · [Build](#build-on-windows)
+[Pair an iPhone](#get-connected) · [HTTPS](#https-on-iphone) · [Gestures and displays](#control-windows-from-your-phone) · [Keyboard](#iphone-keyboard) · [Fullscreen](#fullscreen-on-iphone) · [Files](#files-and-history) · [Audio and text](#media-audio-and-text) · [Build](#build-on-windows)
 
 ## Get connected
 
 **Switch to English:** the first launch defaults to Russian. On the PC, open **Настройки** (Settings) → **Язык · Language**, choose **English** and click **Сохранить** (Save). On iPhone, tap **English** on the pairing screen. Each device remembers its own choice.
 
-1. Download `CovenPad-1.0.0-Setup.exe` or `CovenPad-1.0.0-win-x64.zip` from [Releases](https://github.com/coven31/CovenPad/releases/latest). Both packages include .NET and require 64-bit Windows 10 version 2004 or later. The installer and application are unsigned. Compare `Get-FileHash .\CovenPad-1.0.0-Setup.exe` in PowerShell with `CovenPad-1.0.0-SHA256SUMS.txt`. Substitute the ZIP name if needed. Run the installer or extract the entire ZIP into an empty folder and open `CovenPad.exe`.
+1. Download `CovenPad-1.1.0-Setup.exe` or `CovenPad-1.1.0-win-x64.zip` from [Releases](https://github.com/coven31/CovenPad/releases/latest). Both packages include .NET and require 64-bit Windows 10 version 2004 or later. The installer and application are unsigned. Compare `Get-FileHash .\CovenPad-1.1.0-Setup.exe` in PowerShell with `CovenPad-1.1.0-SHA256SUMS.txt`. Substitute the ZIP name if needed. Run the installer or extract the entire ZIP into an empty folder and open `CovenPad.exe`.
 2. Connect both devices to the same trusted network. Wait for the server to become ready in CovenPad. Your phone needs the PC’s LAN address. If the sidebar only shows `127.0.0.1`, check your network and restart the app. The default port is `47892`. Keep it off the public internet.
 3. Configure HTTPS before pairing. Desktop control requires it. Plain HTTP leaves session cookies, files and text visible on the network.
 4. Choose **Add device** in Windows. Scan the QR code, name the phone and enter the six-digit code shown on the PC. Invitations expire in two minutes or after five incorrect attempts. Approve the request in Windows within five minutes and grant only the permissions you need. Desktop access has a separate **Screen and mouse without further approval (HTTPS)** option.
@@ -43,8 +43,20 @@ Open the bookmark in the same Safari profile. On the same IP address, switching 
 - **Trackpad** starts at the current Windows pointer. Slide a finger over the image or the pad below it, lift and continue from another spot. Tap for a left click. **Touch** moves the pointer directly to a location on the image. The separate pad stays in trackpad mode.
 - **Scroll** by moving two fingers up or down together over the image or pad. To **drag**, hold for half a second, wait for “Dragging”, then move and release. In trackpad mode, position the cursor on the object first. The PC releases the button if the connection drops.
 - Pinch the image or tap **+** and **−** to zoom from 1× to 4×. The view follows the cursor near the edges. Tap the zoom value to fit the monitor again. Windows keeps its resolution and scaling.
-- Open **Display settings** to choose a monitor, JPEG quality (Data saver, Balanced or Sharp) and an upper limit of 3, 5, 10 or 15 FPS. The defaults are Balanced and 5 FPS. CovenPad skips unchanged frames. If the pointer is on a different monitor, switch to **Touch** and swipe the image to bring it over without clicking.
-- **Stop**, leaving the page or hiding the tab ends viewing. Reconnect to resume. Turning off desktop access in Windows preserves the other device permissions.
+- Open **Display settings** to choose a monitor, JPEG quality (Data saver, Balanced or Sharp) and an upper limit of 3, 5, 10, 15, 30 or 60 FPS. The browser remembers your choices. The defaults are Balanced and 5 FPS. If the pointer is on a different monitor, switch to **Touch** and swipe the image to bring it over without clicking.
+- Try **30 FPS** for scrolling and **60 FPS** for faster motion. Screen capture, JPEG encoding, Wi-Fi and the phone affect the actual frame rate. If the display lags, select Data saver or a lower rate. When the screen is still, CovenPad slows down and sends cursor positions without resending the image.
+- **Stop**, leaving the page or hiding the tab ends the session. Reconnect to resume. Disabling desktop access in Windows revokes screen, mouse and keyboard permissions. Other permissions stay in place.
+
+### iPhone keyboard
+
+![Selecting 60 FPS, typing “Hello, Windows!” and selecting the line with Ctrl+A on a test display](screenshots/keyboard-en.webp)
+
+1. On the PC, open **Devices**, select your iPhone, allow desktop access and click **Allow keyboard**. During initial pairing you can also select **Type in the active window (HTTPS)**. Phones paired in 1.0.0 keep keyboard access off until you grant it. You can use the existing pairing.
+2. Tap **Screen → Connect** on your iPhone. Select a display, click the field you want in Windows and tap the keyboard icon above the image. Text goes straight to the active window on that monitor. Switch between Russian and English on the iPhone as usual. If the system keyboard disappears, tap **Type on PC**.
+3. The toolbar provides **Enter**, **Backspace**, **Esc**, **Tab** and the arrow keys. Tap **Ctrl** for **A** (select all), **X** (cut), **C** (copy), **V** (paste), **Z** (undo) or **Y** (redo). These shortcuts use the Windows clipboard. To paste from the iPhone, use the system Paste action in **Type on PC** for a single line of up to 256 UTF‑16 code units. Use **Clipboard** for longer text.
+4. Tap the chevron on the right to close the panel. On the PC, **Disable keyboard** leaves the screen and mouse available. If you disable and re-enable desktop access, grant keyboard access again.
+
+Check the active window before typing, especially after switching apps. If input is rejected, finish dragging, release any keys held on the PC and click the intended field on the selected monitor. CovenPad keeps keystrokes out of text history and never retries failed input.
 
 ### Fullscreen on iPhone
 
@@ -84,6 +96,6 @@ Settings, history, keys and logs are stored under `%LOCALAPPDATA%\CovenPad`. The
 
 Install .NET SDK 10.0.4xx and Node.js 24+ with npm. For Windows packages install [Inno Setup 6.7.3](https://jrsoftware.org/isdl.php) with the Russian language file. Set `COVENPAD_ISCC` if installed in a custom location. From the repository root, run `setup.bat` to restore locked packages and build both clients. Run `start.bat` for the desktop application, `test.bat` for tests, and `build.bat` for release packages.
 
-`.\scripts\build.ps1 -BrowserTests` includes Playwright on Chromium and WebKit. The end-to-end tests use `tests/CovenPad.BrowserHost` with Kestrel, HTTPS, a temporary SQLite database, synthetic monitors and an in-memory pointer. Release builds compare the packaged files by SHA-256 and exercise install, upgrade, rollback and removal in temporary directories. The output is in `artifacts/release/`.
+`.\scripts\build.ps1 -BrowserTests` includes Playwright on Chromium and WebKit. The end-to-end tests use `tests/CovenPad.BrowserHost` with Kestrel, HTTPS, a temporary SQLite database, synthetic monitors and virtual mouse and keyboard input. Release builds compare the packaged files by SHA-256 and exercise install, upgrade, rollback and removal in temporary directories. The output is in `artifacts/release/`.
 
 The application combines WPF, ASP.NET Core, SignalR, SQLite, React and TypeScript. [Test report](../TEST_REPORT.md) · [Manual tests](../MANUAL_TESTS.md) · [Known limitations](../KNOWN_LIMITATIONS.md) · [Security](../SECURITY.md) · [License](../LICENSE) · [Third-party notices](../THIRD_PARTY.md)

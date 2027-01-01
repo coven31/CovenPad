@@ -16,6 +16,23 @@ it('shares overlapping session checks and restores a paired browser', async () =
   expect(useAuthStore.getState().currentDevice?.deviceId).toBe('phone');
 });
 
+it('refreshes overlapping Windows permission changes without applying a superseded keyboard grant', async () => {
+  const { checkSession, setAuthenticated } = useAuthStore.getState();
+  setAuthenticated(me, me.permissions);
+  const fetchMe = vi.spyOn(api, 'get')
+    .mockResolvedValueOnce({ ...me, permissions: ['DesktopControl', 'DesktopKeyboard'] })
+    .mockResolvedValueOnce({ ...me, permissions: ['DesktopControl'] });
+  const changes: string[][] = [];
+  const unsubscribe = useAuthStore.subscribe(state => changes.push(state.permissions));
+  try {
+    const current = checkSession();
+    const changed = () => checkSession({ permissionsChanged: true });
+    expect(await Promise.all([current, changed(), changed()])).toEqual([true, true, true]);
+    expect(fetchMe).toHaveBeenCalledTimes(2);
+    expect(changes).toEqual([['DesktopControl']]);
+  } finally { unsubscribe(); }
+});
+
 it('reconnects after a network error without forgetting the paired device', async () => {
   useAuthStore.getState().setAuthenticated(me, me.permissions);
   vi.spyOn(api, 'get').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(me);

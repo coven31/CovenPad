@@ -235,7 +235,7 @@
       "covenpad.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "CovenPad.Core": "[1.0.0, )",
+          "CovenPad.Core": "[1.1.0, )",
           "Microsoft.Data.Sqlite": "[10.0.1, )",
           "NAudio": "[2.2.1, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.14, )",
@@ -245,7 +245,7 @@
       "covenpad.server": {
         "type": "Project",
         "dependencies": {
-          "CovenPad.Core": "[1.0.0, )"
+          "CovenPad.Core": "[1.1.0, )"
         }
       }
     }

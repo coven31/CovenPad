@@ -2,13 +2,14 @@ using CovenPad.Core.Models;
 
 namespace CovenPad.Core.Services;
 
-/// <summary>Serializes pointer commands and bounds the lifetime of a left-button drag.
+/// <summary>Serializes mouse and keyboard commands and bounds the lifetime of a left-button drag.
 /// A lost tab, a disconnected phone or a revoked device cannot leave the button held.</summary>
 public sealed class DesktopInput : IDisposable
 {
     public const int TimeoutMs = 1800;
     private readonly object _gate = new();
     private readonly Func<DesktopPointer, bool> _send;
+    private readonly Func<DesktopKeyboard, bool>? _keyboard;
     private readonly Func<bool> _release;
     private readonly TimeProvider _clock;
     private readonly ITimer _timer;
@@ -17,9 +18,11 @@ public sealed class DesktopInput : IDisposable
     private long _lastMove;
     private bool _releasing, _disposed;
 
-    public DesktopInput(Func<DesktopPointer, bool> send, Func<bool> release, TimeProvider? clock = null)
+    public DesktopInput(Func<DesktopPointer, bool> send, Func<bool> release, TimeProvider? clock = null,
+        Func<DesktopKeyboard, bool>? keyboard = null)
     {
         _send = send;
+        _keyboard = keyboard;
         _release = release;
         _clock = clock ?? TimeProvider.System;
         _timer = _clock.CreateTimer(_ => CheckTimeout(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -61,6 +64,13 @@ public sealed class DesktopInput : IDisposable
             }
             return true;
         }
+    }
+
+    public bool SendKeyboard(DesktopKeyboard command, string deviceId)
+    {
+        if (string.IsNullOrEmpty(deviceId) || !command.IsValid()) return false;
+        lock (_gate)
+            return !_disposed && _owner is null && _keyboard?.Invoke(command) == true;
     }
 
     public void Release(string? deviceId = null)

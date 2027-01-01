@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { desktopFrame, desktopPointer, type PointerCommand } from './apiClient';
-import { desktopLayout, enqueuePointer, followCursor, frameInterval } from './desktop';
+import { desktopFrame, desktopKeyboard, desktopPointer, type PointerCommand } from './apiClient';
+import { desktopLayout, enqueueKeyboard, enqueuePointer, followCursor, frameInterval, type DesktopCommand } from './desktop';
 
 describe('desktop layout', () => {
   const hd = { width: 1920, height: 1080 };
@@ -43,6 +43,40 @@ it('slows down only after a sustained run of unchanged images', () => {
   expect(frameInterval(10, 10)).toBe(250);
   expect(frameInterval(10, 20)).toBe(600);
   expect(frameInterval(3, 5)).toBeGreaterThanOrEqual(1000 / 3);
+  expect(frameInterval(30, 29)).toBeCloseTo(33.333);
+  expect(frameInterval(60, 59)).toBeCloseTo(16.667);
+  expect(frameInterval(60, 60)).toBe(250);
+  expect(frameInterval(60, 66)).toBe(600);
+});
+
+it('merges only adjacent text on the same display and preserves focus and key order', () => {
+  const queue: DesktopCommand[] = [];
+  const click = { action: 'left', dx: 0, dy: 0, monitor: 'A' } as const;
+  const type = (text: string, monitor = 'A') => enqueueKeyboard(queue, { text, monitor });
+  enqueuePointer(queue, click);
+  type('Привет');
+  type('!');
+  enqueueKeyboard(queue, { key: 'Tab', monitor: 'A' });
+  type('next');
+  type('x'.repeat(256));
+  type('side', 'B');
+  expect(enqueueKeyboard(queue, { key: 'Enter', monitor: 'B' })).toBe(false);
+  expect(queue).toEqual([click, { text: 'Привет!', monitor: 'A' }, { key: 'Tab', monitor: 'A' },
+    { text: 'next', monitor: 'A' }, { text: 'x'.repeat(256), monitor: 'A' }, { text: 'side', monitor: 'B' }]);
+});
+
+it('sends keyboard input only in the body of a private desktop request', async () => {
+  const mock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 204 }));
+  try {
+    const command = { monitor: 'B', text: 'Русский English 🌍' };
+    await desktopKeyboard(command, new AbortController().signal);
+    const [url, options] = mock.mock.calls[0];
+    expect(url).toBe('/api/v1/desktop/keyboard');
+    expect(options).toMatchObject({ method: 'POST', credentials: 'same-origin' });
+    expect((options?.headers as Headers).get('X-CovenPad-Desktop')).toBe('1');
+    expect(options?.keepalive).toBeFalsy();
+    expect(JSON.parse(String(options?.body))).toEqual(command);
+  } finally { mock.mockRestore(); }
 });
 
 it('always queues a release, coalesces wheel deltas and separates different drags', () => {

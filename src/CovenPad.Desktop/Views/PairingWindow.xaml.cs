@@ -36,6 +36,7 @@ public partial class PairingWindow : Window
         (DevicePermission.TextReceive, "Получение текста", "Receive text"),
         (DevicePermission.TimerControl, "Таймер сна", "Sleep timer"),
         (DevicePermission.DesktopControl, "Экран и мышь без нового подтверждения (HTTPS)", "Screen and mouse without further approval (HTTPS)"),
+        (DevicePermission.DesktopKeyboard, "Ввод с клавиатуры в активное окно Windows (HTTPS)", "Type in the active window (HTTPS)"),
     };
 
     public PairingWindow(IPairingService pairing, string serverUrl, bool createInvite = true)
@@ -176,6 +177,11 @@ public partial class PairingWindow : Window
             permsPanel.Children.Add(cb);
             checks.Add((perm, cb));
         }
+        var desktop = checks.Single(item => item.Perm == DevicePermission.DesktopControl).Cb;
+        var keyboard = checks.Single(item => item.Perm == DevicePermission.DesktopKeyboard).Cb;
+        keyboard.IsEnabled = false;
+        desktop.Checked += (_, _) => keyboard.IsEnabled = true;
+        desktop.Unchecked += (_, _) => { keyboard.IsChecked = false; keyboard.IsEnabled = false; };
         panel.Children.Add(permsPanel);
 
         var errorText = new TextBlock

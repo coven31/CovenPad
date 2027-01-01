@@ -136,7 +136,10 @@ public static class ApiEndpointExtensions
             if (!IsOwnerRequest(ctx)) return Results.Problem(statusCode: 403, title: "Только локальный владелец может подтвердить", type: "forbidden");
             if (pairing is null) return Results.Problem(statusCode: 503, title: "Pairing unavailable", type: "pairing_unavailable");
             if (req.Permissions is null) return Results.BadRequest();
-            var device = await pairing.ApproveRequestAsync(requestId, ContractMapper.MapPermissions(req.Permissions));
+            var permissions = ContractMapper.MapPermissions(req.Permissions);
+            if (!permissions.HasValidDesktopPermissions)
+                return Results.Problem(statusCode: 400, title: "Для клавиатуры нужен доступ к рабочему столу", type: "invalid_permissions");
+            var device = await pairing.ApproveRequestAsync(requestId, permissions);
             if (device is null)
             {
                 pairing.WriteDiagnostic("Ошибка подтверждения: заявка недействительна или истекла");

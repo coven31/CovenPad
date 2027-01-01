@@ -12,7 +12,8 @@ public enum DevicePermission
     TextReceive,
     TimerControl,
     SystemStatusRead,
-    DesktopControl
+    DesktopControl,
+    DesktopKeyboard
 }
 
 public sealed class DevicePermissions
@@ -20,6 +21,7 @@ public sealed class DevicePermissions
     public HashSet<DevicePermission> Granted { get; } = new();
 
     public bool Has(DevicePermission p) => Granted.Contains(p);
+    public bool HasValidDesktopPermissions => !Has(DevicePermission.DesktopKeyboard) || Has(DevicePermission.DesktopControl);
 
     public bool CanAccessFile(TransferDirection direction) => direction switch
     {
@@ -37,7 +39,11 @@ public sealed class DevicePermissions
 
     public void Grant(DevicePermission p) => Granted.Add(p);
 
-    public void Revoke(DevicePermission p) => Granted.Remove(p);
+    public void Revoke(DevicePermission p)
+    {
+        Granted.Remove(p);
+        if (p == DevicePermission.DesktopControl) Granted.Remove(DevicePermission.DesktopKeyboard);
+    }
 
     public string ToJson() => System.Text.Json.JsonSerializer.Serialize(Granted);
 
@@ -49,6 +55,7 @@ public sealed class DevicePermissions
         {
             var items = System.Text.Json.JsonSerializer.Deserialize<HashSet<DevicePermission>>(json);
             if (items is not null) foreach (var i in items) result.Granted.Add(i);
+            if (!result.HasValidDesktopPermissions) result.Revoke(DevicePermission.DesktopKeyboard);
         }
         catch { /* corrupted json -> empty permissions */ }
         return result;

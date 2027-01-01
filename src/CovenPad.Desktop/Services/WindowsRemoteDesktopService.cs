@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -9,9 +10,10 @@ using Screen = System.Windows.Forms.Screen;
 namespace CovenPad.Desktop.Services;
 
 /// <summary>On-demand capture and input on one explicitly selected display.</summary>
-public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDisposable
+public sealed partial class WindowsRemoteDesktopService : IRemoteDesktopService, IDisposable
 {
     private readonly object _captureLock = new();
+    private readonly DesktopFramePacer _pacer = new();
     private readonly DesktopInput _input;
     private readonly System.Threading.Timer _idle;
     private DesktopFrameEncoder? _encoder;
@@ -24,11 +26,11 @@ public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDispos
 
     public WindowsRemoteDesktopService()
     {
-        _input = new DesktopInput(TrySend, ReleaseLeft);
+        _input = new DesktopInput(TrySend, ReleaseLeft, keyboard: TrySendKeyboard);
         _idle = new System.Threading.Timer(_ =>
         {
             lock (_captureLock)
-                if (Environment.TickCount64 - _lastFrame >= 5_000) ResetBuffers();
+                if (Stopwatch.GetElapsedTime(_lastFrame).TotalSeconds >= 5) ResetBuffers();
         });
     }
 
@@ -47,17 +49,18 @@ public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDispos
     private static Screen? FindScreen(string? monitor) => monitor is null ? Screen.PrimaryScreen :
         Screen.AllScreens.FirstOrDefault(s => Id(s) == monitor);
 
-    public DesktopFrame? CaptureFrame(int? maxEdge, string? monitor = null, int quality = 75)
+    public DesktopCapture CaptureFrame(int? maxEdge, string? monitor = null, int quality = 75)
     {
         lock (_captureLock)
         {
-            var now = Environment.TickCount64;
-            if (_disposed || (_lastFrame != 0 && now - _lastFrame < 60)) return null;
+            var now = Stopwatch.GetTimestamp();
+            if (_disposed) return default;
+            if (!_pacer.TryBegin(now, out var retryAfter)) return new(null, Throttled: true) { RetryAfter = retryAfter };
             var screen = FindScreen(monitor);
             if (screen is null || !GetCursorPos(out var cursor))
             {
                 ResetBuffers();
-                return null;
+                return default;
             }
             _lastFrame = now;
             _idle.Change(5_500, Timeout.Infinite);
@@ -83,13 +86,13 @@ public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDispos
                 }
                 var frame = _encoder!.Encode(_source, Id(screen), position, maxEdge ?? 1280, quality);
                 ReportActivity();
-                return frame;
+                return new(frame);
             }
             catch (Exception ex) when (ex is ExternalException or ArgumentException)
             {
                 // A switch to a secure desktop or a disconnected display invalidates the surfaces.
                 ResetBuffers();
-                return null;
+                return default;
             }
         }
     }
@@ -105,6 +108,7 @@ public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDispos
     }
 
     public bool SendPointer(DesktopPointer command, string deviceId) => _input.Send(command, deviceId);
+    public bool SendKeyboard(DesktopKeyboard command, string deviceId) => _input.SendKeyboard(command, deviceId);
     public void ReleasePointer(string? deviceId = null) => _input.Release(deviceId);
 
     private static bool ReleaseLeft() => SendInput(1, [new Input { Mouse = new MouseInput { Flags = 0x0004 } }],
@@ -145,12 +149,12 @@ public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDispos
                 Flags = 0xC001 // MOVE | ABSOLUTE | VIRTUALDESK
             };
         }
-        if (command.Action == "down") inputs[index].Mouse.Flags = 0x0002;
+        if (command.Action == "down") inputs[index].Mouse = new MouseInput { Flags = 0x0002 };
         var right = command.Action == "right";
         for (var i = 0; i < clicks; i++)
         {
-            inputs[index++].Mouse.Flags = right ? 0x0008u : 0x0002u;
-            inputs[index++].Mouse.Flags = right ? 0x0010u : 0x0004u;
+            inputs[index++].Mouse = new MouseInput { Flags = right ? 0x0008u : 0x0002u };
+            inputs[index++].Mouse = new MouseInput { Flags = right ? 0x0010u : 0x0004u };
         }
         return inputs;
     }
@@ -166,7 +170,17 @@ public sealed class WindowsRemoteDesktopService : IRemoteDesktopService, IDispos
     internal struct Input
     {
         public uint Type;
-        public MouseInput Mouse; // Keep native alignment of the INPUT union on both x86 and x64.
+        private InputValue _value;
+        public MouseInput Mouse { readonly get => _value.Mouse; set => _value.Mouse = value; }
+        public KeyboardInput Keyboard { readonly get => _value.Keyboard; set => _value.Keyboard = value; }
+    }
+
+    // Let the runtime align the native INPUT union on both x86 and x64.
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputValue
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
     }
 
     [StructLayout(LayoutKind.Sequential)]

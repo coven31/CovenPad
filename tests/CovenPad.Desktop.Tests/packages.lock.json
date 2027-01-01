@@ -223,10 +223,10 @@
       "CovenPad": {
         "type": "Project",
         "dependencies": {
-          "CovenPad.Core": "[1.0.0, )",
-          "CovenPad.Infrastructure": "[1.0.0, )",
-          "CovenPad.Server": "[1.0.0, )",
           "CommunityToolkit.Mvvm": "[8.4.0, )",
+          "CovenPad.Core": "[1.1.0, )",
+          "CovenPad.Infrastructure": "[1.1.0, )",
+          "CovenPad.Server": "[1.1.0, )",
           "QRCoder": "[1.6.0, )"
         }
       },
@@ -236,7 +236,7 @@
       "covenpad.infrastructure": {
         "type": "Project",
         "dependencies": {
-          "CovenPad.Core": "[1.0.0, )",
+          "CovenPad.Core": "[1.1.0, )",
           "Microsoft.Data.Sqlite": "[10.0.1, )",
           "NAudio": "[2.2.1, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.14, )"
@@ -245,7 +245,7 @@
       "covenpad.server": {
         "type": "Project",
         "dependencies": {
-          "CovenPad.Core": "[1.0.0, )"
+          "CovenPad.Core": "[1.1.0, )"
         }
       }
     }

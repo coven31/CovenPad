@@ -18,6 +18,7 @@ const permissionLabels: Record<string, [string, string]> = {
   TimerControl: ['Таймер сна', 'Sleep timer'],
   SystemStatusRead: ['Статус системы', 'View system status'],
   DesktopControl: ['Рабочий стол и мышь', 'Desktop and mouse'],
+  DesktopKeyboard: ['Клавиатура Windows', 'Windows keyboard'],
 };
 
 export default function SettingsPage() {

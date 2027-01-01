@@ -1,21 +1,21 @@
 # <img src="src/CovenPad.Desktop/Resources/CovenPad.png" width="34" alt=""> CovenPad — control Windows from your iPhone
 
-Use your iPhone as a trackpad, control playback and share files over Wi-Fi, all in Safari. [Русский](README.md)
+Trackpad, keyboard, playback controls and Wi-Fi file sharing in Safari. [Русский](README.md)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/desktop-en.webp">
   <img src="docs/demo/desktop-en.gif" alt="Use the iPhone trackpad to move the Windows pointer, drag a window, scroll with two fingers and double-click to open a photo.">
 </picture>
 
-**[Download for Windows x64](https://github.com/coven31/CovenPad/releases/download/v1.0.0/CovenPad-1.0.0-Setup.exe)** · [ZIP without installation](https://github.com/coven31/CovenPad/releases/download/v1.0.0/CovenPad-1.0.0-win-x64.zip) · [Version 1.0.0 and SHA-256](https://github.com/coven31/CovenPad/releases/tag/v1.0.0)
+**[Download for Windows x64](https://github.com/coven31/CovenPad/releases/download/v1.1.0/CovenPad-1.1.0-Setup.exe)** · [ZIP without installation](https://github.com/coven31/CovenPad/releases/download/v1.1.0/CovenPad-1.1.0-win-x64.zip) · [Version 1.1.0 and SHA-256](https://github.com/coven31/CovenPad/releases/tag/v1.1.0)
 
 ## Connect your iPhone
 
-1. Open CovenPad on your PC. Connect both devices to the same trusted home network. [Switch to English](docs/guide.en.md#get-connected)
+1. Connect both devices to your home network. Start CovenPad on Windows. [Switch to English](docs/guide.en.md#get-connected)
 2. [Set up HTTPS](docs/guide.en.md#https-on-iphone) to protect your data and enable desktop control.
 3. Select **Add device** on your PC. Scan the QR code, enter the code in Safari and allow screen and mouse access on your PC.
 
-To use the trackpad, tap **Screen → Connect** on your iPhone.
+Tap **Screen → Connect**. Choose up to **60 FPS** in **Display settings**. For [typing and shortcuts](docs/guide.en.md#iphone-keyboard), select **Devices → your iPhone → Allow keyboard** on Windows.
 
 ## Send a file to your iPhone
 

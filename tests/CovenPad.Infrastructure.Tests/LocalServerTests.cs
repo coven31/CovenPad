@@ -1,6 +1,8 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using CovenPad.Core.Abstractions;
 using CovenPad.Core.Models;
@@ -145,7 +147,7 @@ public sealed class LocalServerTests : IAsyncLifetime
         var allowed = await client.GetFromJsonAsync<JsonElement>("state");
         Assert.True(allowed.GetProperty("capabilities").GetProperty("desktopIntegration").GetProperty("available").GetBoolean());
         Assert.True((await _devices.GetByIdAsync(id))!.Permissions.Has(DevicePermission.FileSend));
-        _desktop.CaptureFrame(null).Returns(new DesktopFrame([1, 2, 3], 1920, 1080, new(83, 12)));
+        _desktop.CaptureFrame(null).Returns(new DesktopCapture(new([1, 2, 3], 1920, 1080, new(83, 12))));
         _desktop.SendPointer(new DesktopPointer("left", .5, .25), id).Returns(true);
         var frame = await client.GetAsync("desktop/frame");
         Assert.Equal("image/jpeg", frame.Content.Headers.ContentType?.MediaType);
@@ -167,12 +169,196 @@ public sealed class LocalServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Desktop_KeyboardRequiresSeparatePermissionAndNeverStoresText()
+    {
+        using var client = await StartAsync(true);
+        const string url = "desktop/keyboard";
+        const string text = "Привет из Safari! 🌍";
+        var type = new DesktopKeyboard("A", text);
+        var key = new DesktopKeyboard("A", Key: "Ctrl+V");
+        var id = await PairAsync(client, DevicePermission.TextSend, DevicePermission.DesktopControl);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url, type)).StatusCode);
+        await _pairing.SetKeyboardAccessAsync(id, true);
+        client.DefaultRequestHeaders.Remove("X-CovenPad-Desktop");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url, type)).StatusCode);
+        client.DefaultRequestHeaders.Add("X-CovenPad-Desktop", "1");
+        client.DefaultRequestHeaders.Add("Origin", "https://other.invalid");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url, type)).StatusCode);
+        client.DefaultRequestHeaders.Remove("Origin");
+        var oversized = new StringContent(JsonSerializer.Serialize(type) + new string(' ', 4096), Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.PostAsync(url, oversized)).StatusCode);
+        foreach (var invalid in new[] { type with { Monitor = null }, type with { Key = "Tab" },
+                     type with { Text = "a\nb" }, type with { Text = new string('w', 257) }, key with { Key = "Ctrl" } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, invalid)).StatusCode);
+        _desktop.DidNotReceive().SendKeyboard(Arg.Any<DesktopKeyboard>(), Arg.Any<string>());
+        _desktop.SendKeyboard(type, id).Returns(true);
+        _desktop.SendKeyboard(key, id).Returns(true);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(url, type)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync(url, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, key with { Monitor = "side" })).StatusCode);
+        Assert.Empty(await _services.GetRequiredService<ITextExchangeService>().GetRecentAsync());
+        Assert.DoesNotContain(_pairing.GetDiagnosticLog(), message => message.Contains(text));
+
+        await _pairing.SetKeyboardAccessAsync(id, false);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("desktop/monitors")).StatusCode);
+        await _pairing.SetKeyboardAccessAsync(id, true);
+        await _pairing.SetDesktopAccessAsync(id, false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _pairing.SetKeyboardAccessAsync(id, true));
+        await _pairing.SetDesktopAccessAsync(id, true);
+        var restored = (await _devices.GetByIdAsync(id))!.Permissions;
+        Assert.True(restored.Has(DevicePermission.TextSend));
+        Assert.False(restored.Has(DevicePermission.DesktopKeyboard));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(url, type)).StatusCode);
+        await _pairing.RevokeAsync(id);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(url, key)).StatusCode);
+        _desktop.Received(1).SendKeyboard(type, id);
+        _desktop.Received(1).SendKeyboard(key, id);
+    }
+
+    [Fact]
+    public async Task Desktop_KeyboardRequiresHttpsEvenWhenApprovedAtPairing()
+    {
+        using var client = await StartAsync(false);
+        await PairAsync(client, DevicePermission.DesktopControl, DevicePermission.DesktopKeyboard);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await client.PostAsJsonAsync("desktop/keyboard", new DesktopKeyboard("A", Key: "Enter"))).StatusCode);
+        _desktop.DidNotReceive().SendKeyboard(Arg.Any<DesktopKeyboard>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Desktop_StreamRequiresSecureDesktopAccessAndValidSettings()
+    {
+        var query = $"desktop/stream?maxEdge=960&quality=45&monitor=A&since={Guid.NewGuid()}&fps=";
+        using var plain = await StartAsync(false);
+        var id = await PairAsync(plain, DevicePermission.DesktopControl);
+        Assert.Equal(HttpStatusCode.Forbidden, (await plain.GetAsync(query + "60")).StatusCode);
+        await _server.StopAsync();
+        using var client = await StartAsync(true);
+        foreach (var fps in new[] { "0", "15", "31", "61", "120" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(query + fps)).StatusCode);
+        foreach (var invalid in new[] { query.Replace("960&", "3000&"), query.Replace("45&", "95&"), query.Replace("monitor=A", "monitor=") })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(invalid + "30")).StatusCode);
+        client.DefaultRequestHeaders.Remove("X-CovenPad-Desktop");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(query + "60")).StatusCode);
+        client.DefaultRequestHeaders.Add("X-CovenPad-Desktop", "1");
+        await _pairing.SetDesktopAccessAsync(id, false);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(query + "30")).StatusCode);
+        await _pairing.RevokeAsync(id);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(query + "60")).StatusCode);
+        _desktop.DidNotReceiveWithAnyArgs().CaptureFrame(default);
+    }
+
+    [Fact]
+    public async Task Desktop_StreamDistinguishesBusySlotsCursorOnlyAndChangingFrames()
+    {
+        using var client = await StartAsync(true);
+        await PairAsync(client, DevicePermission.DesktopControl);
+        var previous = Guid.NewGuid();
+        var current = Guid.NewGuid();
+        _desktop.CaptureFrame(960, "B", 45).Returns(
+            new DesktopCapture(null, Throttled: true), new(null, Throttled: true),
+            new(new([1, 2], 800, 450, new(1, 4), previous, "B")),
+            new(new([3, 4, 5], 800, 450, null, current, "B")),
+            new(new([99], 800, 450, null, Guid.NewGuid(), "A")));
+        const string query = "?maxEdge=960&monitor=B&quality=45";
+        var busy = await client.GetAsync("desktop/frame" + query);
+        Assert.Equal(HttpStatusCode.NoContent, busy.StatusCode);
+        Assert.Equal("1", busy.Headers.GetValues("X-CovenPad-Throttled").Single());
+        var stream = await client.GetAsync($"desktop/stream{query}&fps=60&since={previous}");
+        Assert.Equal("application/vnd.covenpad.frames", stream.Content.Headers.ContentType?.MediaType);
+        Assert.True(stream.Headers.CacheControl!.NoStore);
+        var bytes = await stream.Content.ReadAsByteArrayAsync();
+        Assert.Equal(2 * 52 + 3, bytes.Length);
+        int Number(int at) => BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(at));
+        Assert.Equal(0, Number(0));
+        Assert.Equal(1, Number(4));
+        Assert.Equal(4, Number(8));
+        Assert.Equal(previous.ToString("D"), Encoding.ASCII.GetString(bytes, 16, 36));
+        Assert.Equal(3, Number(52));
+        Assert.Equal(-1, Number(56));
+        Assert.Equal(-1, Number(60));
+        Assert.True(Number(64) >= Number(12));
+        Assert.Equal(current.ToString("D"), Encoding.ASCII.GetString(bytes, 68, 36));
+        Assert.Equal(new byte[] { 3, 4, 5 }, bytes[104..]);
+    }
+
+    [Fact]
+    public async Task Desktop_ConcurrentViewersKeepTheirTurnUntilTheCaptureSlotOpens()
+    {
+        using var client = await StartAsync(true);
+        await PairAsync(client, DevicePermission.DesktopControl);
+        var firstAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        _desktop.CaptureFrame(960, "A", 75).Returns(_ =>
+        {
+            calls.Enqueue("A");
+            if (firstAttempt.TrySetResult())
+                return new DesktopCapture(null, Throttled: true) { RetryAfter = TimeSpan.FromMilliseconds(30) };
+            return new(new([1], 800, 450, null, Guid.NewGuid(), "A"));
+        });
+        _desktop.CaptureFrame(960, "B", 45).Returns(_ =>
+        {
+            calls.Enqueue("B");
+            return new DesktopCapture(new([2], 400, 640, null, Guid.NewGuid(), "B"));
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var first = client.GetByteArrayAsync("desktop/frame?maxEdge=960&monitor=A&quality=75", timeout.Token);
+        await firstAttempt.Task.WaitAsync(timeout.Token);
+        var second = client.GetByteArrayAsync("desktop/frame?maxEdge=960&monitor=B&quality=45", timeout.Token);
+        Assert.Equal(new byte[] { 1 }, await first);
+        Assert.Equal(new byte[] { 2 }, await second);
+        Assert.Equal(new[] { "A", "A", "B" }, calls.ToArray());
+    }
+
+    [Fact]
+    public async Task Desktop_StreamRechecksPermissionsBetweenCaptures()
+    {
+        using var client = await StartAsync(true);
+        var id = await PairAsync(client, DevicePermission.DesktopControl);
+        var count = 0;
+        _desktop.CaptureFrame(960, "A", 75).Returns(_ =>
+        {
+            Interlocked.Increment(ref count);
+            return new DesktopCapture(new([1, 2], 800, 450, null, Guid.NewGuid(), "A"));
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var response = await client.GetAsync($"desktop/stream?maxEdge=960&quality=75&monitor=A&fps=30&since={Guid.NewGuid()}",
+            HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        await using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
+        await body.ReadExactlyAsync(new byte[54], timeout.Token);
+        await _pairing.SetDesktopAccessAsync(id, false);
+        var after = Volatile.Read(ref count);
+        await body.CopyToAsync(Stream.Null, timeout.Token);
+        Assert.InRange(count, after, after + 1);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("desktop/frame")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Desktop_StoppingServerEndsChangingFrameStreamWithoutWaitingForRenewal()
+    {
+        using var client = await StartAsync(true);
+        await PairAsync(client, DevicePermission.DesktopControl);
+        _desktop.CaptureFrame(960, "A", 75).Returns(_ =>
+            new DesktopCapture(new([1, 2], 800, 450, null, Guid.NewGuid(), "A")));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var response = await client.GetAsync($"desktop/stream?maxEdge=960&quality=75&monitor=A&fps=60&since={Guid.NewGuid()}",
+            HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        await using var body = await response.Content.ReadAsStreamAsync(timeout.Token);
+        await body.ReadExactlyAsync(new byte[54], timeout.Token);
+        var finished = body.CopyToAsync(Stream.Null, timeout.Token);
+        await _server.StopAsync(timeout.Token);
+        await finished;
+        Assert.False(timeout.IsCancellationRequested);
+    }
+
+    [Fact]
     public async Task Desktop_AdaptiveFrameReportsPhysicalSizeAndCursor_AndBoundsEncodingSize()
     {
         using var client = await StartAsync(true);
         await PairAsync(client, DevicePermission.DesktopControl);
-        _desktop.CaptureFrame(1170).Returns(new DesktopFrame([1, 2], 3840, 2160, new(3610, 42)));
-        _desktop.CaptureFrame(1920).Returns(new DesktopFrame([3, 4], 3840, 2160, null));
+        _desktop.CaptureFrame(1170).Returns(new DesktopCapture(new([1, 2], 3840, 2160, new(3610, 42))));
+        _desktop.CaptureFrame(1920).Returns(new DesktopCapture(new([3, 4], 3840, 2160, null)));
         var frame = await client.GetAsync("desktop/frame?maxEdge=1170");
         Assert.Equal("3840", frame.Headers.GetValues("X-CovenPad-Width").Single());
         Assert.Equal("2160", frame.Headers.GetValues("X-CovenPad-Height").Single());
@@ -227,9 +413,10 @@ public sealed class LocalServerTests : IAsyncLifetime
         var screens = await client.GetFromJsonAsync<DesktopMonitor[]>("desktop/monitors");
         Assert.Equal("B", screens![1].Id);
         var frameId = Guid.NewGuid();
-        _desktop.CaptureFrame(1280, "B", 85).Returns(new DesktopFrame([8, 4], 900, 1600, new(7, 45), frameId, "B"));
+        _desktop.CaptureFrame(1280, "B", 85).Returns(new DesktopCapture(new([8, 4], 900, 1600, new(7, 45), frameId, "B")));
         const string url = "desktop/frame?monitor=B&maxEdge=1280&quality=85";
         var first = await client.GetAsync(url);
+        Assert.Equal("1", first.Headers.GetValues("X-CovenPad-Frame-Stream").Single());
         Assert.Equal("B", first.Headers.GetValues("X-CovenPad-Monitor").Single());
         Assert.Equal(frameId.ToString(), first.Headers.GetValues("X-CovenPad-Frame-Id").Single());
         Assert.Equal(2, (await first.Content.ReadAsByteArrayAsync()).Length);

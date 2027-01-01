@@ -169,10 +169,36 @@ begin
   end;
 end;
 
+{ Vite changes the bundle name on upgrade. Remove only an exact, unmodified
+  file from a published package, and only after the new install succeeded. }
+procedure RetireWebAsset(const Name, Digest: String);
+var
+  I: Integer;
+  Relative, Path: String;
+begin
+  Relative := 'wwwroot\assets\' + Name;
+  Path := Original + Relative;
+  if not FileExists(Path) then Exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if CompareText(Names[I], Relative) = 0 then Exit;
+  try
+    if CompareText(GetSHA256OfFile(Path), Digest) = 0 then
+      if not DeleteFile(Path) then Log('Could not remove previous web asset: ' + Name);
+  except
+    Log('Could not check previous web asset: ' + Name);
+  end;
+end;
+
 procedure CurStepChanged(Step: TSetupStep);
 begin
   if Step = ssInstall then Started := True;
-  if Step = ssPostInstall then Committed := True;
+  if Step = ssPostInstall then
+  begin
+    Committed := True;
+    { CovenPad 1.0.0 }
+    RetireWebAsset('index-BrgOCGU_.js', '77169b57ca3e3b0d65262245f70d5ab0a546ff37e469d79fd7b8b38644552034');
+    RetireWebAsset('index-DU04Csrm.css', 'a6b0dd463d7bcb7f589fa9280fa1c56577bb204ef7e8062128c4e0ada29ab553');
+  end;
 end;
 
 procedure DeinitializeSetup;

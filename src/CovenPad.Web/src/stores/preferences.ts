@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 export type Language = 'ru' | 'en';
 export type Theme = 'dark' | 'light' | 'system';
-export const fpsOptions = [3, 5, 10, 15] as const;
+export const fpsOptions = [3, 5, 10, 15, 30, 60] as const;
 export const qualityOptions = [45, 75, 90] as const;
 export type Preferences = {
   language: Language;

@@ -12,6 +12,39 @@ public sealed record DesktopMonitor(string Id, int Width, int Height, bool Prima
 public sealed record DesktopFrame(byte[] Jpeg, int Width, int Height, DesktopPoint? Cursor,
     Guid? FrameId = null, string? Monitor = null);
 
+// A busy capture slot is transient. Only a genuinely unavailable display counts as a missed frame.
+public readonly record struct DesktopCapture(DesktopFrame? Frame, bool Throttled = false)
+{
+    public TimeSpan RetryAfter { get; init; }
+}
+
+/// <summary>One committed text fragment or one complete key press. Modifiers never span requests.</summary>
+public sealed record DesktopKeyboard(string? Monitor, string? Text = null, string? Key = null)
+{
+    public const int MaxTextLength = 256;
+
+    public bool IsValid()
+    {
+        if (Monitor is null || !DesktopMonitor.ValidId(Monitor)) return false;
+        if (Text is null)
+            return Key is "Enter" or "Backspace" or "Escape" or "Tab" or "Delete"
+                or "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown"
+                or "Ctrl+A" or "Ctrl+C" or "Ctrl+X" or "Ctrl+V" or "Ctrl+Z" or "Ctrl+Y";
+
+        if (Key is not null || Text.Length is 0 or > MaxTextLength) return false;
+        for (var i = 0; i < Text.Length; i++)
+        {
+            if (char.IsControl(Text[i]) || Text[i] is '\u2028' or '\u2029') return false;
+            if (!char.IsSurrogate(Text[i])) continue;
+            if (!char.IsSurrogatePair(Text, i)) return false;
+            i++;
+        }
+        return true;
+    }
+
+    public override string ToString() => nameof(DesktopKeyboard);
+}
+
 /// <summary>Direct input uses normalized X/Y. Touchpad input uses signed pixel deltas.</summary>
 public sealed record DesktopPointer(string? Action, double? X = null, double? Y = null, int? Dx = null, int? Dy = null,
     string? Monitor = null, int? Wheel = null, Guid? DragId = null)

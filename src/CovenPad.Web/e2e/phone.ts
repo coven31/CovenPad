@@ -35,7 +35,7 @@ export async function fits(page: Page) {
 
 /** Everything outside Vite's production assets is synthetic, including the SignalR handshake. */
 export async function phone(page: Page, permissions: string[], respond: Handler, options: Options = {}) {
-  const device = { deviceId: 'demo-phone', displayName: 'iPhone', serverVersion: '1.0.0', permissions,
+  const device = { deviceId: 'demo-phone', displayName: 'iPhone', serverVersion: '1.1.0', permissions,
     clientPlatform: 'iOS', installationShortId: 'A703F5D1' };
   if (options.https) {
     // Secure origin for the browser APIs. No real DNS, certificates or connections to a desktop.

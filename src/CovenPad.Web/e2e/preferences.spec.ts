@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { fits, phone, picture, secureOrigin } from './phone';
 
 const permissions = ['MediaRead', 'MediaControl', 'AudioRead', 'AudioControl', 'FileSend', 'FileReceive',
-  'TextSend', 'TextReceive', 'DesktopControl'];
+  'TextSend', 'TextReceive', 'DesktopControl', 'DesktopKeyboard'];
 const media = { title: 'Ocean Light', artist: 'CovenPad Demo', applicationName: 'Player', sessionId: 'demo',
   playbackStatus: 'Paused', positionMs: 74000, durationMs: 204000,
   capabilities: { canGoPrevious: true, canGoNext: true, canToggle: true, canSeek: true } };
@@ -44,7 +44,8 @@ test('switches themes and languages, persists choices and fits the mobile layout
   await picture(page, 'files-ru');
   await nav.getByText('Настройки').click();
   await expect(page.getByText('Подключено')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'CovenPad 1.0.0' })).toBeAttached();
+  await expect(page.getByRole('heading', { name: 'CovenPad 1.1.0' })).toBeAttached();
+  await expect(page.getByText('Клавиатура Windows')).toBeVisible();
   await picture(page, 'settings-ru');
   await page.getByRole('button', { name: 'English' }).click();
   await expect(root).toHaveAttribute('lang', 'en');
@@ -93,7 +94,7 @@ test('starts a new live connection and clears the old draft if a different devic
   });
   await phone(page, ['TextSend'], async route => route.fulfill({ json: [] }));
   await page.route('**/api/v1/me', route => route.fulfill({ json: {
-    deviceId, displayName: 'Test', serverVersion: '1.0.0', permissions: ['TextSend'],
+    deviceId, displayName: 'Test', serverVersion: '1.1.0', permissions: ['TextSend'],
   } }));
   await page.goto('/');
   await expect(page.getByText('Подключено')).toBeVisible();

@@ -38,7 +38,7 @@ interface AuthState {
   lastError: string | null;
   serverVersion: string | null;
   initialized: boolean;
-  checkSession: () => Promise<boolean>;
+  checkSession: (options?: { permissionsChanged: boolean }) => Promise<boolean>;
   setAuthenticated: (device: CurrentDevice, permissions: string[]) => void;
   sessionExpired: () => void;
   accessRevoked: () => void;
@@ -49,7 +49,18 @@ interface AuthState {
 
 let sessionCheck: Promise<boolean> | null = null;
 let sessionVersion = 0;
+let permissionRevision = 0;
 let logoutChannel: BroadcastChannel | undefined;
+
+async function readSession(version: number) {
+  // Two Windows toggles can arrive while /me is in flight. Discard the superseded
+  // response before it can restore a revoked permission or hide a new grant.
+  for (;;) {
+    const revision = permissionRevision;
+    const me = await api.get<MeResponse>('/me');
+    if (revision === permissionRevision || version !== sessionVersion) return me;
+  }
+}
 
 function forgetPairing(deviceId: string) {
   const auth = useAuthStore.getState();
@@ -83,11 +94,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   serverVersion: null,
   initialized: false,
 
-  checkSession: () => {
+  checkSession: options => {
+    if (options?.permissionsChanged) permissionRevision++;
     if (sessionCheck) return sessionCheck;
     const version = sessionVersion;
     const hadDevice = get().currentDevice !== null;
-    sessionCheck = api.get<MeResponse>('/me').then(me => {
+    sessionCheck = readSession(version).then(me => {
       if (version !== sessionVersion) return false;
       if (hadDevice && me.deviceId !== get().currentDevice?.deviceId) get().clearPrivate();
       set({

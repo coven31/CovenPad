@@ -153,6 +153,18 @@ public sealed class WindowTests
                 devicesVm.SelectedDevice = device;
                 Render(root, $"devices-{language}");
                 Assert.Contains(Descendants<Button>(content), b => Equals(b.Content, light ? "Allow desktop access" : "Разрешить рабочий стол"));
+                var keyboard = Descendants<Button>(content).Single(b => Equals(b.Content, light ? "Allow keyboard" : "Разрешить клавиатуру"));
+                Assert.False(keyboard.IsEnabled);
+                devicesVm.SelectedDevice = null;
+                device.Permissions.Grant(DevicePermission.DesktopControl);
+                devicesVm.SelectedDevice = device;
+                Pump();
+                Assert.True(keyboard.IsEnabled);
+                devicesVm.ToggleKeyboardCommand.Execute(device);
+                Pump();
+                Assert.True(devicesVm.ToggleKeyboardCommand.ExecutionTask!.IsCompletedSuccessfully);
+                _ = pairing.Received().SetKeyboardAccessAsync(device.Id, true);
+                device.Permissions.Revoke(DevicePermission.DesktopControl);
                 main.NavigateToMediaCommand.Execute(null);
                 Render(root);
                 main.NavigateToAudioCommand.Execute(null);
@@ -197,8 +209,17 @@ public sealed class WindowTests
                 approve.ShowRequest(new DevicePairingRequest { DeviceName = "iPhone" });
                 Assert.Equal(light ? "Approve device" : "Подтверждение устройства", approve.Title);
                 var checks = FindChecks((DependencyObject)approve.Content).ToArray();
-                Assert.Equal(10, checks.Length);
+                Assert.Equal(11, checks.Length);
                 Assert.All(checks, cb => Assert.False(cb.IsChecked));
+                var screenAccess = checks.Single(cb => cb.Content.ToString()!.StartsWith(light ? "Screen and mouse" : "Экран и мышь"));
+                var keyboardAccess = checks.Single(cb => cb.Content.ToString()!.StartsWith(light ? "Type in" : "Ввод с клавиатуры"));
+                Assert.False(keyboardAccess.IsEnabled);
+                screenAccess.IsChecked = true;
+                Assert.True(keyboardAccess.IsEnabled);
+                keyboardAccess.IsChecked = true;
+                screenAccess.IsChecked = false;
+                Assert.False(keyboardAccess.IsChecked);
+                Assert.False(keyboardAccess.IsEnabled);
                 approve.Close();
             }
             shell.Close();

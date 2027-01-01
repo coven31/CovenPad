@@ -111,8 +111,9 @@ public interface IFileTransferService
 public interface IRemoteDesktopService
 {
     IReadOnlyList<DesktopMonitor> GetMonitors();
-    DesktopFrame? CaptureFrame(int? maxEdge, string? monitor = null, int quality = 75);
+    DesktopCapture CaptureFrame(int? maxEdge, string? monitor = null, int quality = 75);
     bool SendPointer(DesktopPointer command, string deviceId);
+    bool SendKeyboard(DesktopKeyboard command, string deviceId);
     void ReleasePointer(string? deviceId = null);
     event Action? ActivityStarted;
 }
@@ -149,6 +150,7 @@ public interface IPairingService
     Task RevokeAsync(string deviceId, CancellationToken ct = default);
     Task DeleteAsync(string deviceId, CancellationToken ct = default);
     Task SetDesktopAccessAsync(string deviceId, bool enabled, CancellationToken ct = default);
+    Task SetKeyboardAccessAsync(string deviceId, bool enabled, CancellationToken ct = default);
 
     // Safe, owner-visible diagnostics. Messages must not contain invite/request IDs or secrets.
     IReadOnlyList<string> GetDiagnosticLog();

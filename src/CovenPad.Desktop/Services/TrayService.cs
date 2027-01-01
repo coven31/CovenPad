@@ -83,8 +83,8 @@ public sealed class TrayService : IDisposable
     public bool IsForceExit => _forceExit;
 
     public void ShowDesktopActivity() => _notifyIcon.ShowBalloonTip(4000, Language.T("CovenPad · Рабочий стол", "CovenPad · Desktop"),
-        Language.T("Подключено устройство с доступом к экрану и мыши. Отключить доступ можно в разделе «Устройства».",
-            "A device is using screen and mouse access. You can turn it off in Devices."),
+        Language.T("Устройство использует рабочий стол. Проверить и отключить доступ можно в разделе «Устройства».",
+            "A device is using the desktop. Review or disable its access in Devices."),
         WinForms.ToolTipIcon.Info);
 
     public void Dispose()

@@ -68,7 +68,7 @@ function syncEvent(type: string) {
       break;
     }
     case 'PermissionsChanged':
-      void useAuthStore.getState().checkSession(); break;
+      void useAuthStore.getState().checkSession({ permissionsChanged: true }); break;
     // useTransferHistory handles transfer notifications without a full resync.
     default: break;
   }

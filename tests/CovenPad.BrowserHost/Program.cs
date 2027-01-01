@@ -70,6 +70,21 @@ try
             case "allow-screen":
                 await pairing.SetDesktopAccessAsync(device.Id, true);
                 break;
+            case "animate":
+            case "still":
+                desktop.Animate(command == "animate");
+                break;
+            case "allow-keyboard":
+                await pairing.SetKeyboardAccessAsync(device.Id, true);
+                break;
+            case "disable-keyboard":
+                await pairing.SetKeyboardAccessAsync(device.Id, false);
+                break;
+            case "verify-keyboard":
+                desktop.CheckKeyboard();
+                if ((await exchange.GetRecentAsync()).Count != 0)
+                    throw new InvalidOperationException("Keyboard input must not enter text history.");
+                break;
             case "disable-screen":
                 desktop.CheckDrag(released: false);
                 await pairing.SetDesktopAccessAsync(device.Id, false);

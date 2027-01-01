@@ -1,4 +1,4 @@
-import type { DesktopPoint, PointerCommand } from './apiClient';
+import { maxKeyboardText, type DesktopPoint, type KeyboardRequest, type PointerCommand } from './apiClient';
 
 type Size = { width: number; height: number };
 export type Workspace = Size & { portrait: boolean };
@@ -43,9 +43,25 @@ export function previewPointer(display: Display, command: PointerCommand): Deskt
   return { x: clamp(cursor.x + command.dx, width - 1), y: clamp(cursor.y + command.dy, height - 1) };
 }
 
-/** Coalesce only adjacent moves of the same kind. A click must follow all earlier motion. */
-export function enqueuePointer(queue: PointerCommand[], command: PointerCommand) {
+export type DesktopCommand = PointerCommand | KeyboardRequest;
+
+/** Keep focus-changing clicks and keystrokes in order even when a request takes a while. */
+export function enqueueKeyboard(queue: DesktopCommand[], command: KeyboardRequest) {
   const last = queue.at(-1);
+  if ('text' in command && last && 'text' in last && last.monitor === command.monitor &&
+      command.text.length + last.text.length <= maxKeyboardText) {
+    last.text += command.text;
+    return true;
+  }
+  if (queue.length >= 6) return false;
+  queue.push({ ...command });
+  return true;
+}
+
+/** Coalesce only adjacent moves of the same kind. A click must follow all earlier motion. */
+export function enqueuePointer(queue: DesktopCommand[], command: PointerCommand) {
+  const tail = queue.at(-1);
+  const last = tail && 'action' in tail ? tail : undefined;
   const same = last?.monitor === command.monitor && last?.dragId === command.dragId;
   if (last?.action === 'wheel' && command.action === 'wheel' && same) {
     const delta = Math.min(1200, Math.max(-1200, (last.wheel ?? 0) + (command.wheel ?? 0)));

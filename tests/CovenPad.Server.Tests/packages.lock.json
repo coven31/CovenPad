@@ -127,7 +127,7 @@
       "covenpad.server": {
         "type": "Project",
         "dependencies": {
-          "CovenPad.Core": "[1.0.0, )"
+          "CovenPad.Core": "[1.1.0, )"
         }
       }
     }

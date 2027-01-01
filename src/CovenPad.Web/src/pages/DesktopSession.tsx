@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Grab, Maximize2, Minimize2, Minus, PanelBottom, Pause, Plus, Pointer, SlidersHorizontal, Touchpad, X } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { Grab, Keyboard, Maximize2, Minimize2, Minus, PanelBottom, Pause, Plus, Pointer, SlidersHorizontal, Touchpad, X } from 'lucide-react';
 import type { DesktopMonitor } from '../services/apiClient';
 import { desktopLayout, followCursor, type Workspace } from '../services/desktop';
 import { fpsOptions, qualityOptions, setPreferences, usePreferences, useText } from '../stores/preferences';
+import { useAuthStore } from '../stores/authStore';
+import DesktopKeyboard from './DesktopKeyboard';
 import { useDesktopFullscreen } from './useDesktopFullscreen';
 import { useDesktopGestures } from './useDesktopGestures';
 import { useDesktopStream } from './useDesktopStream';
@@ -74,14 +77,14 @@ function DisplayOptions({ monitors, monitor, select, close }: {
           </div>
         </fieldset>
         <fieldset>
-          <legend>{t('Кадров в секунду', 'Frames per second')}</legend>
+          <legend>{t('Предел частоты кадров', 'Frame rate limit')}</legend>
           <div className="display-choices">
             {fpsOptions.map(rate => <button key={rate} className="btn" aria-pressed={fps === rate}
               onClick={() => setPreferences({ fps: rate })}>{rate} FPS</button>)}
           </div>
         </fieldset>
-        <p className="text-secondary">{t('Если изображение неподвижно, CovenPad снижает частоту и передаёт только позицию курсора.',
-          'CovenPad slows down on still images and sends only the cursor position.')}</p>
+        <p className="text-secondary">{t('На неподвижном экране частота снижается. Если картинка дёргается, выберите «Экономия» или уменьшите FPS.',
+          'Still screens update less often. If motion looks choppy, try Data saver or a lower frame rate.')}</p>
         <button className="btn btn-primary" onClick={close}>{t('Готово', 'Done')}</button>
       </div>
     </dialog>
@@ -91,14 +94,18 @@ function DisplayOptions({ monitors, monitor, select, close }: {
 export default function DesktopSession({ onStop }: { onStop: (error?: unknown) => void }) {
   const t = useText();
   const [monitor, setMonitor] = useState<string>();
-  const { frame, waiting, maxEdge, send, monitors, refresh } = useDesktopStream(onStop, monitor);
+  const { frame, waiting, maxEdge, surface, showImage, send, monitors, refresh,
+    type, clearKeyboard, keyboardError } = useDesktopStream(onStop, monitor);
   const { ref, area } = useWorkspace();
   const { container, expanded, compact, setCompact, toggle } = useDesktopFullscreen();
+  const keyboardAllowed = useAuthStore(s => s.permissions.includes('DesktopKeyboard'));
+  const [typing, setTyping] = useState(false);
+  const keyboardOpen = typing && keyboardAllowed && !!frame?.monitor;
   const [direct, setDirect] = useState(false);
   const [options, setOptions] = useState(false);
   const [zoom, setZoom] = useState(1);
   const touchButton = useRef<HTMLButtonElement | null>(null);
-  const layout = desktopLayout({ ...area, portrait: area.portrait && !compact },
+  const layout = desktopLayout({ ...area, portrait: area.portrait && !compact && !keyboardOpen },
     frame ?? { width: 16, height: 9 }, zoom, window.devicePixelRatio || 1);
   const { width, height, scale, viewWidth, viewHeight } = layout;
   const magnify = (value: number) => setZoom(Math.max(1, Math.min(4, Math.round(value * 10) / 10)));
@@ -106,7 +113,14 @@ export default function DesktopSession({ onStop }: { onStop: (error?: unknown) =
   const cursorX = ((frame?.cursor?.x ?? (frame?.width ?? 0) / 2) + .5) * scale;
   const cursorY = ((frame?.cursor?.y ?? (frame?.height ?? 0) / 2) + .5) * scale;
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const imageStyle = { width, height, transform: `translate(${-pan.x}px, ${-pan.y}px)` };
   const resized = useRef(true);
+
+  useLayoutEffect(() => {
+    if (keyboardOpen) return;
+    setTyping(false);
+    clearKeyboard.current();
+  }, [keyboardOpen, clearKeyboard]);
 
   useLayoutEffect(() => {
     maxEdge.current = layout.maxEdge;
@@ -123,12 +137,18 @@ export default function DesktopSession({ onStop }: { onStop: (error?: unknown) =
   }, [cursorX, cursorY, width, height, viewWidth, viewHeight, pan.x, pan.y, gesture, dragging]);
 
   return (
-    <div ref={container} className={`desktop-view desktop-live${expanded ? ' expanded' : ''}${compact ? ' compact' : ''}`}>
+    <div ref={container} className={`desktop-view desktop-live${expanded ? ' expanded' : ''}${compact ? ' compact' : ''}${keyboardOpen ? ' keyboard-open' : ''}`}>
       <div className="row desktop-title">
         <h1>{t('Рабочий стол', 'Desktop')}</h1>
         <div className="spacer" />
         {expanded && <button className="btn" aria-label={t('Показать или скрыть панель', 'Toggle controls')}
           aria-pressed={!compact} onClick={() => { cancel(); setCompact(!compact); }}><PanelBottom size={18} /></button>}
+        {keyboardAllowed && <button className="btn" aria-label={t('Клавиатура', 'Keyboard')} disabled={!frame?.monitor || dragging}
+          onClick={() => {
+            cancel();
+            // Safari only opens the software keyboard when focus follows the tap synchronously.
+            flushSync(() => setTyping(true));
+          }}><Keyboard size={20} /></button>}
         <button className="btn" aria-label={t('Изображение', 'Display settings')}
           onClick={() => { cancel(); refresh.current(); setOptions(true); }}><SlidersHorizontal size={18} /></button>
         <button className="btn" aria-label={t('Остановить', 'Stop')} onClick={() => onStop()}><Pause size={18} /></button>
@@ -137,7 +157,7 @@ export default function DesktopSession({ onStop }: { onStop: (error?: unknown) =
           {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
         </button>
       </div>
-      {!compact && <div className="desktop-tools">
+      {!compact && !keyboardOpen && <div className="desktop-tools">
         <div className="desktop-modes" role="group" aria-label={t('Управление на изображении', 'Input mode')}>
           <button className="btn" aria-pressed={!direct} onClick={() => { cancel(); setDirect(false); }}><Touchpad size={17} />{t('Тачпад', 'Trackpad')}</button>
           <button className="btn" aria-pressed={direct} onClick={() => { cancel(); setDirect(true); }}><Pointer size={17} />{t('Касание', 'Touch')}</button>
@@ -156,8 +176,9 @@ export default function DesktopSession({ onStop }: { onStop: (error?: unknown) =
         {frame ? <>
           <div className="desktop-screen" style={{ width: viewWidth, height: viewHeight }}>
             <img src={frame.url} alt={t('Экран компьютера', 'Computer screen')} draggable={false}
-              style={{ width, height, transform: `translate(${-pan.x}px, ${-pan.y}px)` }}
+              style={imageStyle} onLoad={event => showImage(event.currentTarget.currentSrc)}
               {...controls(direct, true)} />
+            <canvas ref={surface} style={imageStyle} aria-hidden="true" hidden />
             {frame.cursor ? (
               <svg aria-hidden="true" className="desktop-cursor" width="21" height="25" viewBox="0 0 21 25"
                 style={{ left: cursorX - pan.x, top: cursorY - pan.y,
@@ -168,7 +189,7 @@ export default function DesktopSession({ onStop }: { onStop: (error?: unknown) =
               'The pointer is on another display. Switch to Touch and swipe the image.')}</span>}
             {dragging && <span role="status" className="drag-label"><Grab size={15} />{t('Перетаскивание', 'Dragging')}</span>}
           </div>
-          {area.portrait && !compact && <div className="desktop-pad" role="group" aria-label={t('Поле тачпада', 'Trackpad area')}
+          {area.portrait && !compact && !keyboardOpen && <div className="desktop-pad" role="group" aria-label={t('Поле тачпада', 'Trackpad area')}
             {...controls(false, false)}>
             <Touchpad size={30} strokeWidth={1.6} />
             <span>{t('Один палец — курсор, два — прокрутка', 'One finger to move, two to scroll')}</span>
@@ -178,7 +199,9 @@ export default function DesktopSession({ onStop }: { onStop: (error?: unknown) =
           ? t('Проверьте выбранный монитор и разблокируйте ПК.', 'Check the selected monitor and unlock the PC.')
           : t('Подключение…', 'Connecting…')}</span>}
       </div>
-      {!compact && <div className="desktop-controls">
+      {keyboardOpen && <DesktopKeyboard send={command => type.current(command)} error={keyboardError}
+        close={() => { cancel(); setTyping(false); }} />}
+      {!compact && !keyboardOpen && <div className="desktop-controls">
         {(['left', 'double', 'right'] as const).map((action, i) => (
           <button key={action} className="btn" disabled={!frame?.cursor || dragging}
             onPointerDown={e => { touchButton.current = e.pointerType === 'touch' ? e.currentTarget : null; }}

@@ -14,6 +14,7 @@ async function sample(page: Page, portrait: boolean) {
     const w = canvas.width = vertical ? 720 : 1280;
     const h = canvas.height = vertical ? 1280 : 720;
     const ctx = canvas.getContext('2d')!;
+    ctx.save();
     ctx.scale(w / 1280, h / 720);
     const sky = ctx.createLinearGradient(0, 0, 600, 730);
     sky.addColorStop(0, '#36326e');
@@ -23,7 +24,7 @@ async function sample(page: Page, portrait: boolean) {
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = '#ffdbab';
     ctx.beginPath();
-    ctx.arc(942, 250, 96, 0, 2 * Math.PI);
+    ctx.ellipse(942, 250, 96, 96 * (w / 1280) / (h / 720), 0, 0, 2 * Math.PI);
     ctx.fill();
     const layers = ['#7a5a92', '#503d7c', '#302e65', '#202449', '#151b3d'];
     layers.forEach((color, i) => {
@@ -42,6 +43,9 @@ async function sample(page: Page, portrait: boolean) {
       ctx.roundRect(x, y, width, height, r);
       ctx.fill();
     };
+    ctx.restore();
+    ctx.save();
+    if (vertical) ctx.translate(-64, 322);
     ctx.shadowColor = '#11122d66';
     ctx.shadowBlur = 35;
     ctx.shadowOffsetY = 12;
@@ -61,9 +65,10 @@ async function sample(page: Page, portrait: boolean) {
       text(['JPG', 'PDF', 'MOV'][i], 194, y + 50, 17, '#ffffff');
       text(value, 267, y + 53, 26);
     });
-    panel(0, 659, 1280, 61, '#101632bf', 0);
-    ['#6285e8', '#dda753', '#7361f2', '#4bb99a'].forEach((color, i) => panel(530 + 60 * i, 671, 36, 36, color, 9));
-    text('16:25', 1191, 697, 21, '#ffffff');
+    ctx.restore();
+    panel(0, h - 61, w, 61, '#101632bf', 0);
+    ['#6285e8', '#dda753', '#7361f2', '#4bb99a'].forEach((color, i) => panel(w / 2 - 110 + 60 * i, h - 49, 36, 36, color, 9));
+    text('16:25', w - 89, h - 23, 21, '#ffffff');
     return canvas.toDataURL('image/jpeg', .94);
   }, portrait);
   return Buffer.from(uri.split(',')[1], 'base64');
@@ -73,13 +78,18 @@ async function desktop(page: Page, english = false) {
   const frames: URLSearchParams[] = [];
   const pointers: PointerCommand[] = [];
   const errors: string[] = [];
-  const permissions = ['DesktopControl'];
+  const permissions = ['DesktopControl', 'DesktopKeyboard'];
+  const keys: { monitor: string; key?: string; text?: string }[] = [];
   const images = [await sample(page, false), await sample(page, true)];
   page.on('pageerror', e => errors.push(e.message));
   const push = await phone(page, permissions, async (route, path) => {
     if (!path.startsWith('/desktop/')) return route.fulfill({ json: [] });
     expect(route.request().headers()['x-covenpad-desktop']).toBe('1');
     if (path === '/desktop/monitors') return route.fulfill({ json: monitors });
+    if (path === '/desktop/keyboard') {
+      keys.push(route.request().postDataJSON());
+      return route.fulfill({ status: 204 });
+    }
     if (path === '/desktop/pointer') {
       pointers.push(route.request().postDataJSON());
       return route.fulfill({ status: 204 });
@@ -111,7 +121,7 @@ async function desktop(page: Page, english = false) {
   const image = page.getByRole('img', { name: english ? 'Computer screen' : 'Экран компьютера' });
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(1280);
-  return { frames, pointers, image, errors, permissions, push };
+  return { frames, pointers, image, errors, permissions, push, keys };
 }
 
 test('requires HTTPS even when the paired phone has desktop permission', async ({ page }) => {
@@ -139,7 +149,10 @@ test('renders JPEG and cursor-only updates, changes monitors, saves FPS and imag
   await expect(page.getByRole('button', { name: 'Вписать экран' })).toHaveText('2×');
   await page.getByRole('button', { name: 'Изображение' }).click();
   const options = page.getByRole('dialog');
-  await options.getByText('15 FPS').click();
+  await expect(options.getByText('5 FPS', { exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await options.getByText('30 FPS').click();
+  await expect(options.getByText('30 FPS')).toHaveAttribute('aria-pressed', 'true');
+  await options.getByText('60 FPS').click();
   await options.getByText('Чёткое').click();
   await picture(page, 'options-ru');
   await options.getByText('1080 × 1920').click();
@@ -156,13 +169,55 @@ test('renders JPEG and cursor-only updates, changes monitors, saves FPS and imag
   await page.getByRole('button', { name: 'Подключиться' }).click();
   await expect(image).toBeVisible();
   await page.getByRole('button', { name: 'Изображение' }).click();
-  await expect(options.getByText('15 FPS')).toHaveAttribute('aria-pressed', 'true');
+  await expect(options.getByText('60 FPS')).toHaveAttribute('aria-pressed', 'true');
   await expect(options.getByText('Чёткое')).toHaveAttribute('aria-pressed', 'true');
-  await options.getByText('Экономия').click();
+  await options.getByRole('button', { name: 'Экономия', exact: true }).click();
   await options.getByText('Готово').click();
   await expect.poll(() => frames.at(-1)?.get('quality')).toBe('45');
   expect(Number(frames.at(-1)?.get('maxEdge'))).toBeLessThanOrEqual(960);
   await expect(image).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('types on the selected monitor and fits the keyboard controls above the iOS visual viewport edge', async ({ page }) => {
+  const { keys, image, errors } = await desktop(page, true);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Display settings').tap();
+  await page.getByText('1080 × 1920').tap();
+  await button('Done').tap();
+  await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(720);
+  await button('Keyboard').tap();
+  const input = page.getByRole('textbox', { name: 'Type in the active window' });
+  await expect(input).toBeFocused();
+  await page.keyboard.insertText('Hello');
+  await button('Tab').tap();
+  await page.keyboard.insertText('Мир');
+  await button('Escape').tap();
+  await expect.poll(() => keys).toEqual([
+    { monitor: 'display_B', text: 'Hello' }, { monitor: 'display_B', key: 'Tab' },
+    { monitor: 'display_B', text: 'Мир' }, { monitor: 'display_B', key: 'Escape' },
+  ]);
+  await picture(page, 'keyboard-en');
+  await button('Ctrl shortcuts').tap();
+  for (const [width, height, visible] of [[320, 568, 260], [390, 844, 480], [844, 390, 155], [568, 320, 108]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(h => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, 'height', { configurable: true, value: h });
+      Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 12 });
+      viewport.dispatchEvent(new Event('resize'));
+    }, visible);
+    await expect.poll(() => page.locator('.desktop-keyboard').evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.bottom <= window.visualViewport!.height + 12 && box.top >= 12 &&
+        [...el.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth + 1);
+    })).toBe(true);
+    await expect(image).toBeVisible();
+    await fits(page);
+  }
+  await button('Close keyboard').tap();
+  await expect(input).toHaveCount(0);
+  await expect(button('Display settings')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

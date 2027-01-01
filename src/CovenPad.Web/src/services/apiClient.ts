@@ -1,4 +1,5 @@
 import { text } from '../stores/preferences';
+import { readFrameStream, type FrameHandler } from './frameStream';
 
 const BASE = '/api/v1';
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -33,6 +34,8 @@ const messages: Record<string, [string, string]> = {
   invalid_pairing_response: ['Компьютер не подтвердил создание заявки.', 'The PC did not confirm the pairing request.'],
   desktop_https_required: ['Для рабочего стола нужен HTTPS в локальной сети.', 'Desktop access requires HTTPS on the local network.'],
   desktop_unavailable: ['Проверьте доступность рабочего стола и мыши на ПК.', 'Check desktop and mouse access on the PC.'],
+  invalid_keyboard: ['Проверьте длину текста и выбранную клавишу.', 'Check the text length and selected key.'],
+  keyboard_unavailable: ['Выберите окно на этом мониторе и отпустите клавиши на ПК.', 'Select a window on this display and release any keys held on the PC.'],
   invalid_frame_options: ['Проверьте монитор и настройки изображения.', 'Check the display and image settings.'],
   invalid_transfer: ['Проверьте имя и размер файла.', 'Check the file name and size.'],
   invalid_resume: ['Выберите исходный файл для продолжения.', 'Choose the original file to resume.'],
@@ -87,13 +90,14 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 async function fetchResponse<T>(
-  path: string, init: RequestInit, timeoutMs: number, read: (response: Response) => Promise<T>,
+  path: string, init: RequestInit, timeoutMs: number, read: (response: Response, renew: () => void) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (init.signal?.aborted) cancel();
   else init.signal?.addEventListener('abort', cancel, { once: true });
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let timeout = setTimeout(cancel, timeoutMs);
+  const renew = () => { clearTimeout(timeout); timeout = setTimeout(cancel, timeoutMs); };
   const headers = new Headers(init.headers);
   if (init.body !== undefined && init.body !== null
     && !(typeof FormData !== 'undefined' && init.body instanceof FormData)
@@ -110,7 +114,7 @@ async function fetchResponse<T>(
     });
     if (!response.ok) throw await toApiError(response);
     // Keep timeout and cancellation active through the entire body, including JPEG frames.
-    return await read(response);
+    return await read(response, renew);
   } catch (error) {
     if (controller.signal.aborted) {
       throw new ApiError(0, 'timeout', friendlyMessage(0, 'timeout'));
@@ -141,7 +145,7 @@ export type DesktopPoint = { x: number; y: number };
 export type DesktopMonitor = { id: string; width: number; height: number; primary: boolean };
 export type DesktopFrame = {
   image: Blob | null; width: number; height: number; cursor: DesktopPoint | null;
-  frameId?: string; monitor?: string;
+  frameId?: string; monitor?: string; stream?: boolean;
 };
 type FrameOptions = { monitor?: string; quality?: number; since?: string };
 
@@ -151,14 +155,15 @@ export function desktopMonitors(signal: AbortSignal) {
   }, 8_000);
 }
 
-export async function desktopFrame(signal: AbortSignal, maxEdge: number, options: FrameOptions = {}): Promise<DesktopFrame | null> {
+export async function desktopFrame(signal: AbortSignal, maxEdge: number, options: FrameOptions = {}): Promise<DesktopFrame | 'throttled' | null> {
   const query = new URLSearchParams({ maxEdge: String(maxEdge) });
   if (options.monitor) query.set('monitor', options.monitor);
   if (options.quality) query.set('quality', String(options.quality));
   if (options.since) query.set('since', options.since);
-  return fetchResponse(`${BASE}/desktop/frame?${query}`, {
+  return fetchResponse<DesktopFrame | 'throttled' | null>(`${BASE}/desktop/frame?${query}`, {
     cache: 'no-store', signal, headers: { 'X-CovenPad-Desktop': '1' },
   }, 8_000, async response => {
+    if (response.status === 204 && response.headers.get('X-CovenPad-Throttled') === '1') return 'throttled';
     const frameId = response.headers.get('X-CovenPad-Frame-Id') ?? undefined;
     const monitor = response.headers.get('X-CovenPad-Monitor') ?? undefined;
     if (response.status === 204 && (!frameId || frameId !== options.since)) return null;
@@ -170,8 +175,18 @@ export async function desktopFrame(signal: AbortSignal, maxEdge: number, options
     const x = Number(response.headers.get('X-CovenPad-Cursor-X') ?? -1);
     const y = Number(response.headers.get('X-CovenPad-Cursor-Y') ?? -1);
     const cursor = x >= 0 && x < width && y >= 0 && y < height ? { x, y } : null;
-    return { image: response.status === 204 ? null : await response.blob(), width, height, cursor, frameId, monitor };
+    const stream = response.headers.get('X-CovenPad-Frame-Stream') === '1';
+    return { image: response.status === 204 ? null : await response.blob(), width, height, cursor, frameId, monitor, stream };
   });
+}
+
+export function desktopFrames(signal: AbortSignal, maxEdge: number, options: Required<FrameOptions> & { fps: 30 | 60 },
+  receive: FrameHandler) {
+  const { monitor, quality, since, fps } = options;
+  const query = new URLSearchParams({ monitor, maxEdge: String(maxEdge), quality: String(quality), fps: String(fps), since });
+  return fetchResponse(`${BASE}/desktop/stream?${query}`, {
+    cache: 'no-store', signal, headers: { 'X-CovenPad-Desktop': '1' },
+  }, 8_000, (response, renew) => readFrameStream(response, since, receive, renew));
 }
 
 export type PointerAction = 'move' | 'left' | 'right' | 'double' | 'wheel' | 'down' | 'hold' | 'up';
@@ -182,6 +197,20 @@ export type PointerCommand = {
 export function desktopPointer(command: PointerCommand, signal: AbortSignal) {
   return request<void>('/desktop/pointer', {
     method: 'POST', keepalive: command.action === 'up', headers: { 'X-CovenPad-Desktop': '1' },
+    body: JSON.stringify(command), signal,
+  }, 3_000);
+}
+
+export const keyboardKeys = ['Enter', 'Backspace', 'Escape', 'Tab', 'Delete', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'ArrowRight'] as const;
+export const keyboardShortcuts = ['Ctrl+A', 'Ctrl+X', 'Ctrl+C', 'Ctrl+V', 'Ctrl+Z', 'Ctrl+Y'] as const;
+export const maxKeyboardText = 256;
+export type DesktopKey = typeof keyboardKeys[number] | typeof keyboardShortcuts[number];
+export type KeyboardCommand = { text: string } | { key: DesktopKey };
+export type KeyboardRequest = KeyboardCommand & { monitor: string };
+
+export function desktopKeyboard(command: KeyboardRequest, signal: AbortSignal) {
+  return request<void>('/desktop/keyboard', {
+    method: 'POST', headers: { 'X-CovenPad-Desktop': '1' },
     body: JSON.stringify(command), signal,
   }, 3_000);
 }

@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../stores/authStore';
-import { ApiError, desktopFrame, desktopMonitors, desktopPointer } from '../services/apiClient';
+import { ApiError, desktopFrame, desktopFrames, desktopKeyboard, desktopMonitors, desktopPointer } from '../services/apiClient';
 import { usePreferences } from '../stores/preferences';
 import { screenPoint } from '../services/desktop';
 import DesktopPage from './DesktopPage';
@@ -11,8 +11,10 @@ import DesktopPage from './DesktopPage';
 vi.mock('../services/apiClient', async importOriginal => ({
   ...await importOriginal<typeof import('../services/apiClient')>(),
   desktopFrame: vi.fn(),
+  desktopFrames: vi.fn(),
   desktopMonitors: vi.fn(),
   desktopPointer: vi.fn(),
+  desktopKeyboard: vi.fn(),
 }));
 
 describe('DesktopPage', () => {
@@ -39,6 +41,7 @@ describe('DesktopPage', () => {
       { id: 'side', width: 1080, height: 1920, primary: false }]);
     vi.mocked(desktopFrame).mockResolvedValue(frame);
     vi.mocked(desktopPointer).mockResolvedValue(undefined);
+    vi.mocked(desktopKeyboard).mockResolvedValue(undefined);
     URL.createObjectURL = vi.fn(() => 'blob:test');
     URL.revokeObjectURL = vi.fn();
   });
@@ -321,6 +324,175 @@ describe('DesktopPage', () => {
     await act(async () => { release(still); });
     await advance(2);
     expect(desktopFrame).toHaveBeenCalledTimes(15);
+  });
+
+  it.each([30, 60] as const)('paces %i FPS without timer drift or parallel frame requests', async fps => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    usePreferences.setState({ fps });
+    render(<DesktopPage />);
+    await act(async () => { fireEvent.click(screen.getByText('Подключиться')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); });
+    expect(desktopFrame).toHaveBeenCalledTimes(fps);
+    vi.mocked(desktopFrame).mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(desktopFrame).toHaveBeenCalledTimes(fps + 1);
+    fireEvent.click(screen.getByLabelText('Остановить'));
+    expect(vi.mocked(desktopFrame).mock.calls.at(-1)?.[0].aborted).toBe(true);
+  });
+
+  it('keeps the image during a run of busy capture slots and still clears it after sustained loss', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    usePreferences.setState({ fps: 60 });
+    vi.mocked(desktopFrame).mockResolvedValueOnce(frame).mockResolvedValue('throttled');
+    render(<DesktopPage />);
+    await act(async () => { fireEvent.click(screen.getByText('Подключиться')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(screen.getByAltText('Экран компьютера')).toBeTruthy();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(screen.queryByAltText('Экран компьютера')).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to single requests when the stream fails and aborts active decoding on pagehide', async () => {
+    usePreferences.setState({ fps: 60 });
+    vi.mocked(desktopFrame).mockResolvedValue({ ...frame, frameId: 'original', monitor: 'main', stream: true });
+    vi.mocked(desktopFrames).mockRejectedValueOnce(new Error('Unavailable'))
+      .mockImplementationOnce(async (_, __, ___, receive) => {
+        await receive({ frameId: 'new', image: frame.image, cursor: null });
+      });
+    const drawImage = vi.fn(), close = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    let decode!: () => void;
+    vi.stubGlobal('createImageBitmap', vi.fn(() => new Promise(resolve => {
+      decode = () => resolve({ width: 960, height: 540, close });
+    })));
+    await connect();
+    await waitFor(() => expect(vi.mocked(desktopFrame).mock.calls.length).toBeGreaterThan(2));
+    expect(desktopFrames).toHaveBeenCalledOnce();
+    act(() => usePreferences.setState({ fps: 30, quality: 45 }));
+    await waitFor(() => expect(createImageBitmap).toHaveBeenCalledOnce());
+    const [signal, , settings] = vi.mocked(desktopFrames).mock.calls[1];
+    expect(settings).toMatchObject({ fps: 30, quality: 45, monitor: 'main', since: 'original' });
+    fireEvent(window, new Event('pagehide'));
+    expect(signal.aborted).toBe(true);
+    await act(async () => { decode(); });
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+    expect(screen.queryByAltText('Экран компьютера')).toBeNull();
+  });
+
+  it('keeps refreshing single JPEGs and retries a stalled stream without a settings change', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    usePreferences.setState({ fps: 30 });
+    vi.mocked(desktopFrame).mockResolvedValue({ ...frame, frameId: 'original', monitor: 'main', stream: true });
+    vi.mocked(desktopFrames).mockRejectedValueOnce(new Error('Decode stalled'))
+      .mockRejectedValueOnce(new Error('Slow network')).mockImplementationOnce(() => new Promise(() => {}));
+    vi.stubGlobal('createImageBitmap', vi.fn());
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as CanvasRenderingContext2D);
+    render(<DesktopPage />);
+    await act(async () => { fireEvent.click(screen.getByText('Подключиться')); });
+    const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await advance(2900);
+    expect(desktopFrames).toHaveBeenCalledOnce();
+    expect(vi.mocked(desktopFrame).mock.calls.length).toBeGreaterThan(70);
+    await advance(5850);
+    expect(desktopFrames).toHaveBeenCalledTimes(2);
+    await advance(600);
+    expect(desktopFrames).toHaveBeenCalledTimes(3);
+    expect(screen.getByAltText('Экран компьютера')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Остановить'));
+    expect(vi.mocked(desktopFrames).mock.calls.at(-1)?.[0].aborted).toBe(true);
+  });
+
+  async function keyboard() {
+    vi.mocked(desktopFrame).mockResolvedValue({ ...frame, monitor: 'main' });
+    await connect();
+    expect(screen.queryByLabelText('Клавиатура')).toBeNull();
+    act(() => useAuthStore.setState({ permissions: ['DesktopControl', 'DesktopKeyboard'] }));
+    fireEvent.click(screen.getByLabelText('Клавиатура'));
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    return input;
+  }
+
+  it('only sends committed Unicode, handles deletion and rejects multi-line and oversized paste', async () => {
+    const input = await keyboard();
+    const initial = input.value;
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: 'П' }, isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(desktopKeyboard).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input, { data: 'Привет 🌍' });
+    fireEvent.input(input, { inputType: 'insertFromComposition', target: { value: 'Привет 🌍' } });
+    expect(input.value).toBe(initial);
+    fireEvent.input(input, { inputType: 'deleteContentBackward', target: { value: '' } });
+    fireEvent.keyDown(input, { key: 'Tab' });
+    fireEvent.keyDown(input, { key: 'a', ctrlKey: true });
+    const paste = (value: string) => fireEvent.paste(input, { clipboardData: { getData: () => value } });
+    paste('a\nb');
+    expect(screen.getByRole('alert').textContent).toContain('256');
+    paste('c'.repeat(257));
+    paste('English');
+    await waitFor(() => expect(desktopKeyboard).toHaveBeenCalledTimes(5));
+    expect(vi.mocked(desktopKeyboard).mock.calls.map(([command]) => command)).toEqual([
+      { monitor: 'main', text: 'Привет 🌍' }, { monitor: 'main', key: 'Backspace' },
+      { monitor: 'main', key: 'Tab' }, { monitor: 'main', key: 'Ctrl+A' }, { monitor: 'main', text: 'English' },
+    ]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(input.value).toBe(initial);
+  });
+
+  it('aborts pending input and discards queued keys on keyboard revocation without losing the desktop', async () => {
+    let done!: () => void;
+    vi.mocked(desktopKeyboard).mockImplementationOnce(() => new Promise(resolve => { done = resolve; }));
+    const input = await keyboard();
+    fireEvent.keyDown(input, { key: 'ArrowRight' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    act(() => useAuthStore.setState({ permissions: ['DesktopControl'] }));
+    expect(vi.mocked(desktopKeyboard).mock.calls[0][1].aborted).toBe(true);
+    act(() => useAuthStore.setState({ permissions: ['DesktopControl', 'DesktopKeyboard'] }));
+    await act(async () => { done(); });
+    expect(desktopKeyboard).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByAltText('Экран компьютера')).toBeTruthy();
+  });
+
+  it('awaits the focus click and drops the remaining keystrokes on a window conflict', async () => {
+    let clicked!: () => void;
+    vi.mocked(desktopPointer).mockImplementationOnce(() => new Promise(resolve => { clicked = resolve; }));
+    vi.mocked(desktopKeyboard).mockRejectedValueOnce(new ApiError(409, 'keyboard_unavailable', 'Check the window'));
+    const input = await keyboard();
+    const image = screen.getByAltText('Экран компьютера');
+    pointer(image, 'pointerdown', 80, 80);
+    pointer(image, 'pointerup', 80, 80);
+    fireEvent.input(input, { target: { value: 'test' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(desktopKeyboard).not.toHaveBeenCalled();
+    await act(async () => { clicked(); });
+    expect(screen.getByRole('alert').textContent).toBe('Check the window');
+    expect(desktopKeyboard).toHaveBeenCalledOnce();
+    expect(screen.getByAltText('Экран компьютера')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Закрыть клавиатуру'));
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('disables typing alone when a keyboard denial arrives before the permission notification', async () => {
+    const check = vi.spyOn(useAuthStore.getState(), 'checkSession').mockResolvedValue(true);
+    vi.mocked(desktopKeyboard).mockRejectedValueOnce(new ApiError(403, 'forbidden', 'Denied'));
+    const input = await keyboard();
+    fireEvent.input(input, { target: { value: 'typing' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(desktopKeyboard).toHaveBeenCalledOnce();
+    expect(check).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText('Клавиатура')).toBeNull();
+    expect(screen.getByAltText('Экран компьютера')).toBeTruthy();
+    fireEvent.click(screen.getByText('Левый клик'));
+    expect(desktopPointer).toHaveBeenCalledOnce();
   });
 
   it('ends a drag when the selected monitor disappears and discards the old image', async () => {

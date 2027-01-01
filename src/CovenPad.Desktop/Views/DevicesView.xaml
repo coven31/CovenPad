@@ -50,6 +50,9 @@
                     <Button Content="{Binding DesktopLabel}"
                             IsEnabled="{Binding SelectedDevice.IsTrusted, FallbackValue=False}" ToolTip="{ui:Tr 'Просмотр экранов и управление мышью по HTTPS без повторного подтверждения.', 'View displays and control the mouse over HTTPS without further approval.'}"
                             Style="{StaticResource SecondaryButton}" Command="{Binding ToggleDesktopCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,8,8" Padding="12,7"/>
+                    <Button Content="{Binding KeyboardLabel}" IsEnabled="{Binding CanToggleKeyboard}" ToolTipService.ShowOnDisabled="True"
+                            ToolTip="{ui:Tr 'Для ввода в активное окно Windows сначала разрешите рабочий стол. При его отключении доступ к клавиатуре тоже отключится.', 'Allow desktop access first. Disabling it also disables typing in the active window.'}"
+                            Style="{StaticResource SecondaryButton}" Command="{Binding ToggleKeyboardCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,8,8" Padding="12,7"/>
                     <Button Content="{ui:Tr 'Отозвать доступ', 'Revoke access'}" Style="{StaticResource SecondaryButton}" Command="{Binding RevokeCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,8,8" Padding="12,7"/>
                     <Button Content="{ui:Tr 'Удалить запись', 'Remove device'}" Style="{StaticResource DangerButton}" Command="{Binding DeleteCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,0,8" Padding="12,7"/>
                 </WrapPanel>

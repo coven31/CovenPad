@@ -46,7 +46,7 @@ public static class CovenPadAuth
     /// and an optional permission. Returns a ProblemDetails result on failure.
     /// </summary>
     public static async Task<(DeviceInfo? Device, IResult? Error)> RequireDeviceAsync(
-        HttpContext ctx, IDeviceRepository? devices, DevicePermission? permission = null)
+        HttpContext ctx, IDeviceRepository? devices, DevicePermission? permission = null, bool refresh = false)
     {
         if (devices is null)
             return (null, Results.Problem(statusCode: 503, title: "Device store unavailable", type: "devices_unavailable"));
@@ -56,7 +56,11 @@ public static class CovenPadAuth
             return (null, Results.Problem(statusCode: 401, title: "Требуется авторизация", type: "unauthorized"));
 
         var device = ctx.Features.Get<DeviceInfo>();
-        if (device?.Id != deviceId) device = await devices.GetByIdAsync(deviceId, ctx.RequestAborted);
+        if (refresh || device?.Id != deviceId)
+        {
+            device = await devices.GetByIdAsync(deviceId, ctx.RequestAborted);
+            ctx.Features.Set(device);
+        }
         if (device is null || !device.IsTrusted)
             return (null, Results.Problem(statusCode: 401, title: "Сессия недействительна", type: "invalid_session"));
 

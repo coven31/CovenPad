@@ -15,6 +15,7 @@ public sealed class PairingService : IPairingService
     private readonly Dictionary<string, DevicePairingRequest> _requests = new();
     private readonly List<string> _diagnostics = new();
     private readonly object _lock = new();
+    private readonly SemaphoreSlim _permissionUpdates = new(1, 1);
 
     public event Action<DevicePairingRequest>? RequestPending;
     public event Action<DeviceInfo>? DeviceAdded;
@@ -151,6 +152,8 @@ public sealed class PairingService : IPairingService
 
     public async Task<DeviceInfo?> ApproveRequestAsync(string requestId, DevicePermissions permissions, CancellationToken ct = default)
     {
+        if (!permissions.HasValidDesktopPermissions)
+            throw new InvalidOperationException("Для клавиатуры нужен доступ к рабочему столу");
         DevicePairingRequest request;
         var expired = false;
         lock (_lock)
@@ -271,17 +274,33 @@ public sealed class PairingService : IPairingService
         DeviceRevoked?.Invoke(deviceId);
     }
 
-    public async Task SetDesktopAccessAsync(string deviceId, bool enabled, CancellationToken ct = default)
+    public Task SetDesktopAccessAsync(string deviceId, bool enabled, CancellationToken ct = default) =>
+        SetPermissionAsync(deviceId, DevicePermission.DesktopControl, enabled, ct);
+
+    public Task SetKeyboardAccessAsync(string deviceId, bool enabled, CancellationToken ct = default) =>
+        SetPermissionAsync(deviceId, DevicePermission.DesktopKeyboard, enabled, ct);
+
+    private async Task SetPermissionAsync(string deviceId, DevicePermission permission, bool enabled, CancellationToken ct)
     {
-        var device = await _devices.GetByIdAsync(deviceId, ct);
-        if (device is null || !device.IsTrusted) throw new InvalidOperationException("Устройство не доверено");
-        var permissions = new DevicePermissions();
-        permissions.Granted.UnionWith(device.Permissions.Granted);
-        if (enabled) permissions.Grant(DevicePermission.DesktopControl);
-        else permissions.Revoke(DevicePermission.DesktopControl);
-        await _devices.UpdatePermissionsAsync(device.Id, permissions, ct);
-        PermissionsChanged?.Invoke(device.Id);
-        WriteDiagnostic(enabled ? "Разрешён доступ к рабочему столу" : "Отключён доступ к рабочему столу");
+        // Both toggles update the same JSON column. Read the current grants inside the critical section.
+        await _permissionUpdates.WaitAsync(ct);
+        try
+        {
+            var device = await _devices.GetByIdAsync(deviceId, ct);
+            if (device is null || !device.IsTrusted) throw new InvalidOperationException("Устройство не доверено");
+            var permissions = new DevicePermissions();
+            permissions.Granted.UnionWith(device.Permissions.Granted);
+            if (enabled) permissions.Grant(permission);
+            else permissions.Revoke(permission);
+            if (!permissions.HasValidDesktopPermissions)
+                throw new InvalidOperationException("Для клавиатуры нужен доступ к рабочему столу");
+            await _devices.UpdatePermissionsAsync(device.Id, permissions, ct);
+        }
+        finally { _permissionUpdates.Release(); }
+        PermissionsChanged?.Invoke(deviceId);
+        WriteDiagnostic(permission == DevicePermission.DesktopKeyboard
+            ? enabled ? "Разрешён ввод с клавиатуры" : "Отключён ввод с клавиатуры"
+            : enabled ? "Разрешён доступ к рабочему столу" : "Отключён доступ к рабочему столу");
     }
 
     public async Task DeleteAsync(string deviceId, CancellationToken ct = default)
