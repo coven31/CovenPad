@@ -198,6 +198,7 @@ test('streams changing JPEGs over HTTPS at both high rate settings and returns t
   await paired(page, async owner => {
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const canvas = page.locator('.desktop-screen canvas');
+    const image = page.getByRole('img', { name: 'Экран компьютера' });
     const stream = (fps: number, monitor: string) => page.waitForResponse(r => {
       const { pathname, searchParams } = new URL(r.url());
       return pathname.endsWith('/desktop/stream') && searchParams.get('fps') === String(fps)
@@ -207,7 +208,8 @@ test('streams changing JPEGs over HTTPS at both high rate settings and returns t
     await owner('allow-screen');
     await owner('animate');
     await button('Подключиться').click();
-    await expect(page.getByRole('img', { name: 'Экран компьютера' })).toBeVisible();
+    await expect(image).toBeVisible();
+    await expect(image).toHaveCSS('opacity', '1');
     await button('Изображение').click();
     const first = stream(60, 'A');
     await button('60 FPS').click();
@@ -215,6 +217,10 @@ test('streams changing JPEGs over HTTPS at both high rate settings and returns t
     expect((await first).headers()['content-type']).toBe('application/vnd.covenpad.frames');
     await expect(canvas).toBeVisible();
     await expect(canvas).toHaveAttribute('width', '800');
+    await expect(image).toHaveCSS('opacity', '0');
+    const tap = page.waitForResponse(r => r.url().endsWith('/desktop/pointer') && r.request().postDataJSON().action === 'left');
+    await image.tap();
+    expect((await tap).status()).toBe(204);
     // See both actual decoded JPEG colors, not just network activity.
     const colors = new Set<boolean>();
     await expect.poll(async () => {
@@ -295,6 +301,7 @@ test('switches from a live canvas to individual JPEGs after a decoder failure an
     const jpeg = () => page.waitForResponse(r => r.url().includes('/desktop/frame?') && r.status() === 200);
     const seePolling = async () => {
       await expect(canvas).toBeHidden();
+      await expect(image).toHaveCSS('opacity', '1');
       const old = await image.getAttribute('src');
       await jpeg();
       await expect(image).not.toHaveAttribute('src', old!);
@@ -318,6 +325,7 @@ test('switches from a live canvas to individual JPEGs after a decoder failure an
     await seePolling();
     // The failed decoder was temporary. Recover without another tap or a new connection.
     await expect(canvas).toBeVisible({ timeout: 10_000 });
+    await expect(image).toHaveCSS('opacity', '0');
     await setRate(30);
     await expect(canvas).toBeVisible();
     await setRate(5);
