@@ -1,0 +1,120 @@
+<UserControl x:Class="CovenPad.Desktop.Views.TransfersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:CovenPad.Desktop"
+             AllowDrop="True" PreviewDragOver="OnDragOver" PreviewDragLeave="OnDragLeave" PreviewDrop="OnDrop">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleIfTrue"/>
+    </UserControl.Resources>
+    <Grid Background="Transparent">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid Margin="0,0,0,18">
+            <TextBlock Text="{ui:Tr 'Файлы', 'Files'}" Style="{StaticResource PageTitleText}" VerticalAlignment="Center"/>
+            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                <Button Style="{StaticResource SecondaryButton}" Content="{ui:Tr 'Очистить историю…', 'Clear history…'}"
+                        Command="{Binding ClearHistoryCommand}" Margin="0,0,10,0"/>
+                <Button Style="{StaticResource SecondaryButton}" Content="{ui:Tr 'Обновить', 'Refresh'}" Command="{Binding LoadCommand}"/>
+            </StackPanel>
+        </Grid>
+        <Border Grid.Row="1" x:Name="DropArea" Style="{StaticResource Card}" Margin="0,0,0,14" BorderThickness="2">
+            <StackPanel>
+                <DockPanel>
+                    <Border Style="{StaticResource StatusBadge}" Background="{DynamicResource SelectedBrush}" Margin="0,0,14,0">
+                        <TextBlock Text="&#xE898;" FontSize="21" Foreground="{DynamicResource AccentLightBrush}"
+                                   FontFamily="Segoe MDL2 Assets" Margin="3,7"/>
+                    </Border>
+                    <Button DockPanel.Dock="Right" Content="{ui:Tr 'Выбрать файлы…', 'Choose files…'}" Command="{Binding PublishCommand}"
+                            Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{ui:Tr 'Получатель', 'Recipient'}" Style="{StaticResource SecondaryText}" Margin="0,0,0,4"/>
+                        <ComboBox ItemsSource="{Binding DevicesList}" SelectedItem="{Binding SelectedDevice}"
+                                  DisplayMemberPath="DisplayName" HorizontalAlignment="Stretch"/>
+                    </StackPanel>
+                </DockPanel>
+                <TextBlock Text="{Binding RecipientHint}" Style="{StaticResource BodyText}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+        <Border Grid.Row="2" Margin="0,0,0,14" Padding="16,12">
+            <Border.Style>
+                <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Queue.Items.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel>
+                <TextBlock Text="{ui:Tr 'Подготовка файлов', 'Preparing files'}" Style="{StaticResource CardTitleText}" Margin="0,0,0,4"/>
+                <ListBox ItemsSource="{Binding Queue.Items}" MaxHeight="132" Background="Transparent" BorderThickness="0"
+                         HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Template">
+                                <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,6">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <Button Content="{ui:Tr 'Повторить', 'Retry'}" Visibility="{Binding Failed, Converter={StaticResource VisibleIfTrue}}"
+                                            Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Padding="10,6"
+                                            Command="{Binding DataContext.Queue.RetryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                    <Button Content="&#xE711;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource SecondaryButton}" Padding="10,8"
+                                            ToolTip="{ui:Tr 'Отменить или убрать из очереди', 'Cancel or remove from queue'}"
+                                            AutomationProperties.Name="{ui:Tr 'Отменить или убрать из очереди', 'Cancel or remove from queue'}"
+                                            Command="{Binding DataContext.Queue.CancelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock TextTrimming="CharacterEllipsis" Style="{StaticResource BodyText}"><Run Text="{Binding Name, Mode=OneWay}"/><Run Text="  →  "/><Run Text="{Binding Recipient, Mode=OneWay}"/></TextBlock>
+                                    <ProgressBar Value="{Binding Percent, Mode=OneWay}" Height="4" Margin="0,5" Foreground="{DynamicResource AccentBrush}"
+                                                 Background="{DynamicResource SurfaceBrush}" BorderThickness="0"/>
+                                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </Border>
+        <DataGrid Grid.Row="3" ItemsSource="{Binding TransfersList}" AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="{ui:Tr 'Файл', 'File'}" Width="*" MinWidth="135" SortMemberPath="OriginalName">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Text="{Binding OriginalName}" ToolTip="{Binding OriginalName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Direction}" Style="{StaticResource SecondaryText}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="{ui:Tr 'Размер', 'Size'}" Binding="{Binding Size}" Width="110"/>
+                <DataGridTemplateColumn Header="{ui:Tr 'Состояние', 'Status'}" Width="350">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource SecondaryButton}"
+                                        Padding="8,7" Margin="8,0,0,0" ToolTip="{ui:Tr 'Отменить передачу', 'Cancel transfer'}"
+                                        AutomationProperties.Name="{ui:Tr 'Отменить передачу', 'Cancel transfer'}"
+                                        Visibility="{Binding CanCancel, Converter={StaticResource VisibleIfTrue}}"
+                                        Command="{Binding DataContext.CancelIncomingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Progress}" TextWrapping="Wrap"/>
+                                    <ProgressBar Value="{Binding Percent, Mode=OneWay}" Height="4" Margin="0,5,0,0"
+                                                 Visibility="{Binding CanCancel, Converter={StaticResource VisibleIfTrue}}"
+                                                 Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource AccentBrush}" BorderThickness="0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,65 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: .NET, Safari client and Windows packages
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false'
+      DOTNET_NOLOGO: 1
+      PLAYWRIGHT_SKIP_BROWSER_GC: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.4xx'
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/CovenPad.Web/package-lock.json
+      - name: Install verified Inno Setup 6.7.3
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'inno.exe'
+          $dir = Join-Path $env:RUNNER_TEMP 'iscc'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') { throw 'Inno Setup SHA-256 mismatch' }
+          $p = Start-Process $setup -Wait -PassThru -ArgumentList @('/CURRENTUSER','/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES','/NOICONS',"/DIR=`"$dir`"")
+          if ($p.ExitCode -ne 0) { throw "Unable to install Inno Setup: $($p.ExitCode)" }
+          "COVENPAD_ISCC=$dir\ISCC.exe" >> $env:GITHUB_ENV
+      - name: Test, publish and exercise install, upgrade, rollback and removal
+        run: ./scripts/build.ps1 -BrowserTests
+      - name: Check that dependency manifests stayed locked
+        run: git diff --exit-code -- '*.lock.json' '**/package-lock.json' '**/packages.lock.json'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: CovenPad-Windows-x64
+          path: |
+            artifacts/release/*-Setup.exe
+            artifacts/release/*-win-x64.zip
+            artifacts/release/*-SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

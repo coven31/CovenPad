@@ -1,0 +1,61 @@
+<UserControl x:Class="CovenPad.Desktop.Views.DevicesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:ui="clr-namespace:CovenPad.Desktop"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Margin="0,0,0,20">
+            <TextBlock Text="{ui:Tr 'Устройства', 'Devices'}" Style="{StaticResource PageTitleText}" VerticalAlignment="Center"/>
+            <Button Style="{StaticResource SecondaryButton}" Content="{ui:Tr 'Обновить', 'Refresh'}" Command="{Binding LoadCommand}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+        </Grid>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="{ui:Tr 'Ожидают подтверждения', 'Waiting for approval'}" Style="{StaticResource CardTitleText}"/>
+                <TextBlock Text="{ui:Tr 'Заявка появится здесь автоматически. Подтвердите её в окне добавления устройства.', 'Requests appear here automatically. Review them in the pairing window.'}" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                <DataGrid ItemsSource="{Binding PendingRequestsList}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="135">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="{ui:Tr 'Устройство', 'Device'}" Binding="{Binding DeviceName}" Width="*" MinWidth="100"/>
+                        <DataGridTextColumn Header="{ui:Tr 'Платформа', 'Platform'}" Binding="{Binding ClientPlatform, TargetNullValue=—}" Width="110"/>
+                        <DataGridTextColumn Header="ID" Binding="{Binding InstallationShortId}" Width="100"/>
+                        <DataGridTextColumn Header="{ui:Tr 'Статус', 'Status'}" Binding="{Binding Status, Converter={StaticResource DisplayValue}}" Width="100"/>
+                        <DataGridTextColumn Header="{ui:Tr 'Истекает', 'Expires'}" Binding="{Binding ExpiresAt, Converter={StaticResource DisplayValue}}" Width="160"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+        </Border>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding DevicesList}" SelectedItem="{Binding SelectedDevice}"
+                  AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="{ui:Tr 'Название', 'Name'}" Binding="{Binding DisplayName}" Width="*" MinWidth="100"/>
+                <DataGridTextColumn Header="{ui:Tr 'Платформа', 'Platform'}" Binding="{Binding ClientPlatform, TargetNullValue=—}" Width="125"/>
+                <DataGridTextColumn Header="ID" Binding="{Binding InstallationShortId}" Width="100"/>
+                <DataGridTextColumn Header="{ui:Tr 'Статус', 'Status'}" Binding="{Binding IsTrusted, Converter={StaticResource DisplayValue}}" Width="105"/>
+                <DataGridTextColumn Header="{ui:Tr 'Последний вход', 'Last seen'}" Binding="{Binding LastSeenAt, Converter={StaticResource DisplayValue}}" Width="165"/>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="14">
+            <StackPanel>
+                <TextBlock Text="{Binding SelectedName}" Style="{StaticResource CardTitleText}" TextTrimming="CharacterEllipsis"/>
+                <WrapPanel Margin="0,10,0,0">
+                    <Button Content="{ui:Tr 'Переименовать', 'Rename'}" Style="{StaticResource SecondaryButton}" Command="{Binding RenameCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,8,8" Padding="12,7"/>
+                    <Button Content="{Binding DesktopLabel}"
+                            IsEnabled="{Binding SelectedDevice.IsTrusted, FallbackValue=False}" ToolTip="{ui:Tr 'Просмотр экранов и управление мышью по HTTPS без повторного подтверждения.', 'View displays and control the mouse over HTTPS without further approval.'}"
+                            Style="{StaticResource SecondaryButton}" Command="{Binding ToggleDesktopCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,8,8" Padding="12,7"/>
+                    <Button Content="{ui:Tr 'Отозвать доступ', 'Revoke access'}" Style="{StaticResource SecondaryButton}" Command="{Binding RevokeCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,8,8" Padding="12,7"/>
+                    <Button Content="{ui:Tr 'Удалить запись', 'Remove device'}" Style="{StaticResource DangerButton}" Command="{Binding DeleteCommand}" CommandParameter="{Binding SelectedDevice}" Margin="0,0,0,8" Padding="12,7"/>
+                </WrapPanel>
+                <TextBlock Text="{ui:Tr 'ID — случайный идентификатор браузера. Записи без ID можно переименовать или удалить вручную.', 'ID is a random browser identifier. Entries without an ID can be renamed or removed manually.'}" Style="{StaticResource SecondaryText}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+        <TextBlock Grid.Row="4" Text="{Binding StatusMessage}" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+    </Grid>
+</UserControl>

@@ -1,0 +1,45 @@
+<UserControl x:Class="CovenPad.Desktop.Views.TextView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:ui="clr-namespace:CovenPad.Desktop"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="{ui:Tr 'Обмен текстом', 'Text sharing'}" Style="{StaticResource PageTitleText}" Margin="0,0,0,20"/>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="{ui:Tr 'Сообщение для выбранного устройства', 'Message for the selected device'}" Style="{StaticResource CardTitleText}"/>
+                <TextBox Text="{Binding TextInput, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxHeight="175"
+                         VerticalScrollBarVisibility="Auto" Margin="0,8,0,8"/>
+                <ComboBox ItemsSource="{Binding DevicesList}" SelectedItem="{Binding SelectedDevice}"
+                          DisplayMemberPath="DisplayName" MinHeight="32"/>
+                <Button Content="{ui:Tr 'Отправить устройству', 'Send to device'}" Command="{Binding SendMessageCommand}"
+                        Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+                <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource SecondaryText}"
+                           TextWrapping="Wrap" Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding Messages}" AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="{ui:Tr 'Направление', 'Direction'}" Binding="{Binding Direction, Converter={StaticResource DisplayValue}}" Width="120"/>
+                <DataGridTextColumn Header="{ui:Tr 'Время', 'Time'}" Binding="{Binding CreatedAt, Converter={StaticResource DisplayValue}}" Width="160"/>
+                <DataGridTextColumn Header="{ui:Tr 'Сообщение', 'Message'}" Binding="{Binding Content}" Width="*"/>
+                <DataGridTemplateColumn Header="{ui:Tr 'Действие', 'Action'}" Width="138">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Button Content="{ui:Tr 'Копировать', 'Copy'}" Style="{StaticResource SecondaryButton}" Padding="8,5"
+                                    Command="{Binding DataContext.CopyMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
+</UserControl>

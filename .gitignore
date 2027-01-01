@@ -1,0 +1,56 @@
+# Build results
+bin/
+obj/
+artifacts/
+dist/
+coverage/
+test-results/
+playwright-report/
+TestResults/
+*.tsbuildinfo
+*.userprefs
+*.binlog
+*.trx
+*.log
+*.tmp
+*.bak
+*.zip
+*.pdb
+*.part
+
+# Dependencies
+node_modules/
+
+# User data / secrets / local config
+*.db
+*.db-wal
+*.db-shm
+*.legacy-*
+secrets.bin
+*.pfx
+*.cer
+*.key
+*.pem
+*.p12
+*.crt
+*.sqlite*
+.env
+.env.*
+Keys/
+Certificates/
+Logs/
+Transfers/
+scripts/inspect-db.ps1
+scripts/inspect-naudio.ps1
+appsettings.Development.json
+
+# IDE
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+
+# OS
+Thumbs.db
+.DS_Store

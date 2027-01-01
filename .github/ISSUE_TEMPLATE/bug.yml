@@ -1,0 +1,34 @@
+name: Ошибка / Bug report
+description: Проблема в Windows или Safari / Windows or Safari problem
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Безопасность / Security: сообщить приватно · report privately](https://github.com/coven31/CovenPad/security/advisories/new)
+        Не прикладывайте QR-коды, адреса, сертификаты, базу, ключи, cookies и личные файлы.
+        Omit pairing details, addresses, certificates, databases, keys, cookies and personal files.
+  - type: input
+    id: versions
+    attributes:
+      label: CovenPad, Windows, iOS / Safari
+      description: Укажите версии и способ установки / Versions and install method
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Соединение / Connection
+      options: ["HTTPS", "HTTP", "Не применимо / Not applicable"]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести / Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Ожидание и результат / Expected and actual behavior
+    validations:
+      required: true

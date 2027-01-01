@@ -1,0 +1,39 @@
+<UserControl x:Class="CovenPad.Desktop.Views.DiagnosticsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:ui="clr-namespace:CovenPad.Desktop"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Margin="0,0,0,20">
+            <TextBlock Text="{ui:Tr 'Диагностика', 'Diagnostics'}" Style="{StaticResource PageTitleText}" VerticalAlignment="Center"/>
+            <Button Style="{StaticResource SecondaryButton}" Content="{ui:Tr 'Повторить', 'Run again'}" Command="{Binding RunDiagnosticsCommand}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+        </Grid>
+        <Border Grid.Row="1" Style="{StaticResource Card}">
+            <ItemsControl ItemsSource="{Binding Checks}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" Style="{StaticResource BodyText}" FontFamily="Consolas" Margin="0,4"/>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,16,0,0" MaxHeight="240">
+            <StackPanel>
+                <TextBlock Text="{ui:Tr 'Журнал сопряжения', 'Pairing log'}" Style="{StaticResource CardTitleText}" Margin="0,0,0,8"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="190">
+                    <ItemsControl ItemsSource="{Binding PairingLog}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{StaticResource SecondaryText}" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,2"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

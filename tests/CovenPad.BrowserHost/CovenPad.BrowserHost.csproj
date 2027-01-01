@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <ProjectReference Include="..\..\src\CovenPad.Infrastructure\CovenPad.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\CovenPad.Server\CovenPad.Server.csproj" />
+  </ItemGroup>
+</Project>

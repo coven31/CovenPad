@@ -1,0 +1,53 @@
+<Window x:Class="CovenPad.Desktop.Views.PairingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:CovenPad.Desktop"
+        Title="{ui:Tr 'Подключить iPhone', 'Pair iPhone'}" Width="535" Height="695" MinWidth="480" MinHeight="620"
+        Icon="pack://application:,,,/CovenPad;component/Resources/CovenPad.png"
+        Background="{DynamicResource BgBrush}" WindowStartupLocation="CenterOwner">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource PageTitleText}"/>
+
+        <!-- QR + URL + code -->
+        <StackPanel x:Name="InvitePanel" Grid.Row="1" Margin="0,16,0,0" HorizontalAlignment="Center">
+            <Border Width="248" Height="248" Background="White" CornerRadius="12" Padding="8">
+                <Image x:Name="QrImage" Width="232" Height="232"/>
+            </Border>
+            <TextBlock x:Name="PairingUrlText" Style="{StaticResource SecondaryText}" Margin="0,12,0,0" TextWrapping="Wrap" TextAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                <TextBlock Text="{ui:Tr 'Код:', 'Code:'}" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="VerificationCodeText" Style="{StaticResource CardTitleText}" Margin="8,0,0,0" Foreground="{DynamicResource AccentLightBrush}"/>
+            </StackPanel>
+            <TextBlock Text="{ui:Tr 'Введите этот код на iPhone после сканирования QR-кода.', 'Scan the QR code, then enter this code on your iPhone.'}" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,0"/>
+            <TextBlock x:Name="CountdownText" Style="{StaticResource SecondaryText}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
+        </StackPanel>
+
+        <!-- Pending requests: the same form is used when the QR window was closed. -->
+        <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,16,0,0" VerticalAlignment="Stretch">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="{ui:Tr 'Запросы на сопряжение', 'Pairing requests'}" Style="{StaticResource CardTitleText}"/>
+                    <TextBlock x:Name="ConfirmationHint" Text="{ui:Tr 'Проверьте имя устройства и выберите разрешения.', 'Check the device name and choose its permissions.'}" Style="{StaticResource SecondaryText}" Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                    <StackPanel x:Name="RequestsPanel"/>
+                </ScrollViewer>
+                <TextBlock x:Name="NoRequestsText" Grid.Row="1" Text="{ui:Tr 'Нет ожидающих запросов', 'No pending requests'}" Style="{StaticResource SecondaryText}" VerticalAlignment="Top"/>
+            </Grid>
+        </Border>
+
+        <Button Grid.Row="4" Style="{StaticResource SecondaryButton}" Content="{ui:Tr 'Закрыть', 'Close'}" Click="OnCloseClick" Margin="0,16,0,0" HorizontalAlignment="Right"/>
+    </Grid>
+</Window>
